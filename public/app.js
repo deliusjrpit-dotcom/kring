@@ -1691,7 +1691,11 @@ route(/^\/settings\/verify$/, async () => {
   shell(topbar(t('request_verification')) + '<div id="vv" class="pad"><div class="spin"></div></div>');
   if (S.me.verified) { $('#vv').innerHTML = empty('i-check', t('you_are_verified'), ''); return; }
   const { request, code } = await api('/api/verify');
-  if (request && request.status === 'open') { $('#vv').innerHTML = empty('i-check', t('verify_pending'), t('verify_pending_text')); return; }
+  if (request && request.status === 'open') {
+    $('#vv').innerHTML = empty('i-check', t('verify_pending'), t('verify_pending_text')) + `<div class="center"><button class="btn sm" id="vwd">${t('verify_withdraw')}</button></div>`;
+    $('#vwd').onclick = async () => { if (!(await confirmSheet(t('verify_withdraw'), t('verify_withdraw_q'), t('verify_withdraw')))) return; try { await api('/api/verify', { method: 'DELETE' }); toast(t('done')); render(); } catch (err) { toast(errText(err)); } };
+    return;
+  }
   $('#vv').innerHTML = `<div class="row" style="gap:12px;margin-bottom:12px"><svg style="width:44px;height:44px"><use href="#i-badge"/></svg><div><b style="font-size:18px">${t('verify_title')}</b><div class="muted small">${t('verify_intro')}</div></div></div>
     ${request && request.status === 'rejected' ? `<div class="banner">${t('verify_rejected_banner')}</div>` : ''}
     <label class="field"><span>${t('verify_category')}</span><select class="input" id="vc">${['creator', 'artist', 'athlete', 'public_figure', 'journalist', 'brand', 'organisation', 'other'].map((c) => `<option value="${c}">${esc(t('cat_' + c))}</option>`).join('')}</select></label>

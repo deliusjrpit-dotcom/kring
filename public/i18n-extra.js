@@ -315,3 +315,6 @@
   Object.assign(I.en, { scan_names: 'Scan all names for impersonation', scan_done: '{n} suspicious account(s) added to the queue' });
   Object.assign(I.nl, { scan_names: 'Alle namen scannen op nadoen', scan_done: '{n} verdacht(e) account(s) in de wachtrij gezet' });
 })();
+(function () { const I = window.KRING_I18N;
+  Object.assign(I.en, { verify_withdraw: 'Withdraw request', verify_withdraw_q: 'Your video and document are deleted right away. You can send a new request later.' });
+  Object.assign(I.nl, { verify_withdraw: 'Aanvraag intrekken', verify_withdraw_q: 'Je video en document worden meteen gewist. Je kunt later een nieuwe aanvraag doen.' }); })();

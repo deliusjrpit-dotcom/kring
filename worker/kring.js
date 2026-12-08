@@ -1660,6 +1660,15 @@ async function findCodeOnLinks(links, code) {
   }
   return null;
 }
+// Withdraw an open request: the video and document are deleted right away (consent taken back).
+app.delete('/api/verify', auth, (req, res) => {
+  const r = get("SELECT * FROM verify_requests WHERE user_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1", req.user.id);
+  if (!r) return fail(res, 404, 'not_found');
+  removeFiles(r.video, r.doc, r.doc_blur);
+  run("UPDATE verify_requests SET status = 'withdrawn', video = NULL, doc = NULL, doc_blur = NULL, handled_at = ? WHERE id = ?", now(), r.id);
+  team.log('verify', 'request withdrawn, files deleted', '@' + req.user.username, '');
+  res.json({ ok: true });
+});
 app.get('/api/verify', auth, (req, res) => {
   res.json({ code: verifyCode(req.user), request: get('SELECT category, status, created_at, handled_at FROM verify_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1', req.user.id) || null });
 });
