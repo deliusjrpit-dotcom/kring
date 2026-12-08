@@ -624,3 +624,5 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .acc-card b { display: block; } .acc-card small { color: var(--mut); font-size: 12px; }
 .acc-card .btn svg { width: 16px; height: 16px; }
 [data-longpress-acc] { -webkit-touch-callout: none; user-select: none; }
+.linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--brand); font-weight: 600; cursor: pointer; }
+.vcode { overflow-wrap: anywhere; font: 800 26px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 2px; text-align: center; padding: 14px; margin: 8px 0; border-radius: 12px; background: var(--bg2); border: 1px dashed var(--line); user-select: all; }

@@ -196,9 +196,11 @@ async function render() {
   if (!S.me) {
     if (path.startsWith('/legal/')) return legalView(path.split('/')[2], true);
     if (path.startsWith('/reset/')) return resetView(path.split('/')[2]);
+    if (path.startsWith('/confirm/')) return confirmView(path.split('/')[2]);
     if (path.startsWith('/mastodon/')) return mastodonFinish(path.split('/')[2]);
     return authView(path === '/signup' ? 'signup' : 'login');
   }
+  if (path.startsWith('/confirm/')) return confirmView(path.split('/')[2]);
   if (S.query.get('add') && (path === '/login' || path === '/signup')) return authView(path === '/signup' ? 'signup' : 'login', true);
   if (S.me.banned) return bannedView();
   for (const r of routes) {
@@ -1302,6 +1304,7 @@ route(/^\/notifications$/, async () => {
       case 'duo_accepted': return t('n_duo_accepted', { u: who, name: esc(n.text || '') });
       case 'duo_post': return t('n_duo_post', { u: who, name: esc(n.text || '') });
       case 'new_login': return t('n_new_login', { d: esc(n.text || '') });
+      case 'invite_joined': return t('n_invite_joined', { u: who });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
       case 'mention_comment': return t('n_mention_comment', { u: who, text: esc(n.text || '') });
       case 'failed': return t('n_failed');
@@ -1417,7 +1420,9 @@ route(/^\/settings$/, async () => {
   shell(topbar(t('settings')) + `
     ${me.role !== 'user' ? `<div class="sect">Kring HQ</div>${li('#/hq', 'i-hq', 'Kring HQ', t('hq_sub'))}` : ''}
     <div class="sect">${t('your_account')}</div>
+    ${S.config?.mail && !me.emailVerified ? `<div class="nudge"><div class="grow"><b>${t('email_unconfirmed')}</b><small>${esc(me.email)}</small></div><button class="btn sm primary" id="cfsend">${t('email_send_again')}</button></div>` : ''}
     <div class="acc-card">${av(me, 44)}<span class="grow"><b>@${esc(me.username)}</b><small>${t('acc_switch_sub')}</small></span><button class="btn sm primary" data-accounts>${ic('i-users')} ${t('acc_switch_btn')}</button></div>
+    ${li('#/settings/invite', 'i-send', t('inv_title'), t('inv_sub'))}
     ${li('#/settings/edit', 'i-users', t('edit_profile'))}
     <label class="menu-li">${ic('i-bot')}<span class="grow">${t('hide_ai')}<small>${t('hide_ai_sub')}</small></span><span class="switch"><input type="checkbox" id="hideai" ${me.hideAi ? 'checked' : ''}><i></i></span></label>
     <label class="menu-li">${ic('i-flag')}<span class="grow">${t('less_politics')}<small>${t('less_politics_sub')}</small></span><span class="switch"><input type="checkbox" id="lesspol" ${me.lessPolitics ? 'checked' : ''}><i></i></span></label>
@@ -1460,6 +1465,7 @@ route(/^\/settings$/, async () => {
     <p class="center muted small pad">Kring · ${t('made_in_europe')} 🇪🇺</p>`);
   $('#pushsw').onchange = async (e) => { if (e.target.checked) { if (!(await enablePush())) e.target.checked = false; } else { await disablePush(); toast(t('saved_settings')); } };
   const setPref = (id, key) => { $(id).onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }); await refreshMe(); toast(t('saved_settings')); } catch (err) { toast(errText(err)); } }; };
+  $('#cfsend')?.addEventListener('click', async (e) => { try { const r = await api('/api/me/confirm-email', { method: 'POST' }); e.target.disabled = true; toast(r.sent ? t('email_sent') : t('err_error')); } catch (err) { toast(errText(err)); } });
   setPref('#hideai', 'hideAi'); setPref('#lesspol', 'lessPolitics'); setPref('#acct', 'accountLabel');
   $('#atag').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { allowTags: e.target.value } }); S.me.allowTags = e.target.value; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#priv').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { private: e.target.checked } }); S.me.private = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
@@ -1670,10 +1676,21 @@ route(/^\/settings\/delete$/, async () => {
     try { await api('/api/me', { method: 'DELETE', body: { password: $('#pw').value } }); S.me = null; go('/'); render(); } catch (e) { $('#err').textContent = errText(e); }
   };
 });
+route(/^\/settings\/invite$/, async () => {
+  shell(topbar(t('inv_title')) + '<div id="iv" class="pad"><div class="spin"></div></div>');
+  const d = await api('/api/me/invites');
+  $('#iv').innerHTML = `<div class="card" style="background:var(--grad);color:#fff;border:0;text-align:center"><h3 style="margin:4px 0 6px">${t('inv_title')}</h3><p style="margin:0 0 12px">${t('inv_text')}</p>
+      <div class="vcode" style="font-size:15px;letter-spacing:0;background:#ffffff22;border-color:#ffffff66;color:#fff">${esc(d.link)}</div>
+      <div class="row" style="gap:8px;justify-content:center"><button class="btn" id="ivshare">${ic('i-send')} ${t('share')}</button><button class="btn" id="ivcopy">${t('copy')}</button></div></div>
+    <div class="sect">${t('inv_joined', { n: d.count })}</div>
+    ${d.users.length ? `<div class="list">${d.users.map((u) => `<a class="menu-li" href="#/u/${esc(u.username)}">${av(u, 36)}<span class="grow">${nameTag(u)}</span></a>`).join('')}</div>` : `<p class="small muted center">${t('inv_none')}</p>`}`;
+  $('#ivcopy').onclick = () => navigator.clipboard?.writeText(d.link).then(() => toast(t('copied')));
+  $('#ivshare').onclick = async () => { if (navigator.share) { try { await navigator.share({ title: 'Kring', text: t('inv_share_text'), url: d.link }); } catch {} } else navigator.clipboard?.writeText(d.link).then(() => toast(t('copied'))); };
+});
 route(/^\/settings\/verify$/, async () => {
   shell(topbar(t('request_verification')) + '<div id="vv" class="pad"><div class="spin"></div></div>');
   if (S.me.verified) { $('#vv').innerHTML = empty('i-check', t('you_are_verified'), ''); return; }
-  const { request } = await api('/api/verify');
+  const { request, code } = await api('/api/verify');
   if (request && request.status === 'open') { $('#vv').innerHTML = empty('i-check', t('verify_pending'), t('verify_pending_text')); return; }
   $('#vv').innerHTML = `<div class="row" style="gap:12px;margin-bottom:12px"><svg style="width:44px;height:44px"><use href="#i-badge"/></svg><div><b style="font-size:18px">${t('verify_title')}</b><div class="muted small">${t('verify_intro')}</div></div></div>
     ${request && request.status === 'rejected' ? `<div class="banner">${t('verify_rejected_banner')}</div>` : ''}
@@ -1681,16 +1698,22 @@ route(/^\/settings\/verify$/, async () => {
     <label class="field"><span>${t('verify_reason')}</span><textarea class="input" id="vr" maxlength="800" placeholder="${t('verify_reason_ph')}"></textarea></label>
     <label class="field"><span>${t('verify_links')}</span><textarea class="input" id="vl" maxlength="800" placeholder="https://youtube.com/@…&#10;https://tiktok.com/@…"></textarea></label>
     <p class="hint">${t('verify_links_hint')}</p>
-    <div class="proof"><div class="proof-h">${ic('i-camera')}<b>${t('verify_video')}</b></div>
+    <div class="seg" id="vmeth" style="margin:6px 0 12px"><button data-m="video" class="on">${t('vm_video')}</button><button data-m="links">${t('vm_links')}</button></div>
+    <div class="proof" id="vlinks" hidden><div class="proof-h">${ic('i-at')}<b>${t('vm_links_title')}</b></div>
+      <p class="small">${t('vm_links_text')}</p><div class="vcode" id="vcode">${esc(code || '')}</div>
+      <button class="btn sm block" id="vcopy" type="button">${t('copy')}</button><p class="small muted">${t('vm_links_after')}</p></div>
+    <div id="vvideo"><div class="proof"><div class="proof-h">${ic('i-camera')}<b>${t('verify_video')}</b></div>
       <ol class="small">${['vv1', 'vv2', 'vv3', 'vv4'].map((k) => `<li>${t(k)}</li>`).join('')}</ol>
       <label class="btn block" id="vvl">${ic('i-camera')} <span id="vvt">${t('verify_video_btn')}</span><input type="file" accept="video/*" capture="user" id="vvf" hidden></label></div>
     <div class="proof"><div class="proof-h">${ic('i-badge')}<b>${t('verify_doc')}</b></div>
       <p class="small muted">${t('verify_doc_text')}</p>
       <label class="btn block" id="vdl">${ic('i-camera')} <span id="vdt">${t('verify_doc_btn')}</span><input type="file" accept="image/*" id="vdf" hidden></label></div>
     <p class="hint">${t('verify_privacy')}</p>
-    <label class="row" style="align-items:flex-start;gap:10px;margin:10px 0"><input type="checkbox" id="vcons" style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('verify_consent')}</span></label>
+    <label class="row" style="align-items:flex-start;gap:10px;margin:10px 0"><input type="checkbox" id="vcons" style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('verify_consent')}</span></label></div>
     <div class="bar" id="vbar" hidden><i></i></div><div class="err" id="err"></div><button class="btn primary block" id="go">${t('send_request')}</button>`;
-  let vid = null, docBlob = null, vframes = [];
+  let vid = null, docBlob = null, vframes = [], method = 'video';
+  $('#vmeth').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; method = b.dataset.m; $$('#vmeth [data-m]').forEach((x) => x.classList.toggle('on', x === b)); $('#vlinks').hidden = method !== 'links'; $('#vvideo').hidden = method === 'links'; };
+  $('#vcopy').onclick = () => { navigator.clipboard?.writeText(code).then(() => toast(t('copied'))).catch(() => {}); };
   $('#vvf').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (f.size > 40 * 1024 * 1024) { toast(t('err_verify_video_big')); return; }
@@ -1699,6 +1722,13 @@ route(/^\/settings\/verify$/, async () => {
   };
   $('#vdf').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const masked = await coverEditor(await shrink(f, 1800)); if (!masked) return; docBlob = masked; $('#vdt').textContent = '✓ ' + t('verify_doc_ok'); $('#vdl').classList.add('ok'); } catch { toast(t('err_bad_image')); } };
   $('#go').onclick = async () => {
+    if (method === 'links') {
+      if (!/https:\/\//.test($('#vl').value)) return ($('#err').textContent = t('err_verify_links_needed'));
+      const fd = new FormData(); fd.append('method', 'links'); fd.append('category', $('#vc').value); fd.append('reason', $('#vr').value); fd.append('links', $('#vl').value);
+      $('#go').disabled = true;
+      try { const r = await api('/api/verify', { method: 'POST', form: fd }); toast(t(r.codeFound ? 'vm_sent_found' : 'vm_sent')); go('/settings'); } catch (e) { $('#err').textContent = errText(e); $('#go').disabled = false; }
+      return;
+    }
     if (!vid) return ($('#err').textContent = t('err_verify_video_needed'));
     if (!docBlob) return ($('#err').textContent = t('err_verify_doc_needed'));
     const fd = new FormData(); fd.append('category', $('#vc').value); fd.append('reason', $('#vr').value); fd.append('links', $('#vl').value);
@@ -1755,12 +1785,12 @@ route(/^\/legal\/(rules|privacy|terms)$/, (w) => legalView(w));
 route(/^\/hq$/, async () => {
   const tab = S.query.get('tab') || 'overview';
   const owner = S.me.role === 'owner';
-  const tabs = ['overview', 'reports', 'appeals', 'verify', 'users', 'sounds', 'log', ...(owner ? ['stats', 'ads'] : [])];
+  const tabs = ['overview', 'reports', 'appeals', 'verify', 'users', 'sounds', 'log', ...(owner ? ['stats', 'ads', 'backups'] : [])];
   shell(topbar('Kring HQ', { back: false, right: `<span class="chip brand">${owner ? t('role_owner') : t('role_mod')}</span>` }) +
     `<div class="hq-tabs">${tabs.map((k) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${t('hq_' + k)}<span class="n" data-hqn="${k}" hidden></span></button>`).join('')}</div><div id="hq"><div class="spin"></div></div>`, { wide: true });
   $$('[data-t]').forEach((b) => (b.onclick = () => go('/hq?tab=' + b.dataset.t)));
   const box = $('#hq');
-  const views = { overview: hqOverview, reports: hqReports, appeals: hqAppeals, verify: hqVerify, users: hqUsers, sounds: hqSounds, stats: hqStats, log: hqLog, ads: hqAds };
+  const views = { overview: hqOverview, reports: hqReports, appeals: hqAppeals, verify: hqVerify, users: hqUsers, sounds: hqSounds, stats: hqStats, log: hqLog, ads: hqAds, backups: hqBackups };
   try { await views[tab](box); } catch (e) { box.innerHTML = `<p class="pad">${errText(e)}</p>`; }
 }, { mod: true });
 
@@ -1833,10 +1863,11 @@ async function hqOverview(box) {
   $('#rn')?.addEventListener('click', async (e) => { e.target.disabled = true; e.target.textContent = '…'; await api('/api/admin/report-now', { method: 'POST' }); render(); });
 }
 function hqMedia(p) { if (!p) return ''; const src = p.isVideo ? p.thumb : p.media; return src ? `<a href="${p.isVideo ? esc(p.media) : '#/p/' + p.id}" target="${p.isVideo ? '_blank' : ''}"><img class="media-sm" src="${esc(src)}" alt=""></a>` : ''; }
+document.addEventListener('click', async (e) => { if (!e.target.closest('#scann')) return; e.target.closest('#scann').disabled = true; try { const r = await api('/api/admin/scan-names', { method: 'POST' }); toast(t('scan_done', { n: r.found })); render(); } catch (err) { toast(errText(err)); } });
 async function hqReports(box) {
   const status = S.query.get('status') || 'open';
   const { reports } = await api('/api/admin/reports?status=' + status);
-  box.innerHTML = `<div class="pad" style="padding-bottom:0"><div class="seg">${['open', 'resolved', 'dismissed'].map((k) => `<button data-st="${k}" class="${status === k ? 'on' : ''}">${t('st_' + k)}</button>`).join('')}</div></div>
+  box.innerHTML = `<div class="pad" style="padding-bottom:0">${S.me.role === 'owner' ? `<button class="btn sm" id="scann" style="margin-bottom:10px">${ic('i-shield')} ${t('scan_names')}</button>` : ''}<div class="seg">${['open', 'resolved', 'dismissed'].map((k) => `<button data-st="${k}" class="${status === k ? 'on' : ''}">${t('st_' + k)}</button>`).join('')}</div></div>
     ${reports.length ? reports.map((r) => `<div class="card"><div class="row" style="align-items:flex-start;gap:12px">${hqMedia(r.post)}<div class="grow">
       <div class="row wrap" style="gap:6px"><span class="chip brand">${esc(t('reason_' + r.reason) || r.reason)}</span><span class="chip">${esc(t('type_' + r.type))}</span>${r.source === 'ai' ? `<span class="chip">${ic('i-bot')} AI</span>` : ''}${r.count > 1 ? `<span class="chip">${t('n_reports', { n: r.count })}</span>` : ''}</div>
       <div style="margin-top:6px">${r.author ? `<a href="#/u/${esc(r.author.username)}">${nameTag(r.author)}</a>` : ''} <span class="muted small">${esc(ago(r.createdAt))}</span></div>
@@ -1875,6 +1906,7 @@ async function hqVerify(box) {
     <div class="small" style="margin-top:6px">${r.links.split(/\s+/).filter((l) => /^https:\/\//.test(l)).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener nofollow" style="color:var(--blue);display:block;overflow-wrap:anywhere">${esc(l)}</a>`).join('') || esc(r.links)}</div>
     ${r.ai ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.ai)}</span></div>` : ''}
     ${r.aiCheck ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.aiCheck.summary || '')}${r.aiCheck.nameOnDocument ? ` · ${t('name_on_doc')}: <b>${esc(r.aiCheck.nameOnDocument)}</b>` : ''}</span></div>` : ''}
+    ${r.method === 'links' ? `<div class="banner small">${t('vm_hq', { code: esc(r.code || '') })}${r.aiCheck?.codeFoundAt ? `<br>✓ ${t('vm_hq_found')} ${esc(r.aiCheck.codeFoundAt)}` : `<br>${t('vm_hq_notfound')}`}</div>` : ''}
     ${r.hasProof ? (S.me.role === 'owner' ? `<div class="proof-view" data-proof="${r.id}" data-blurred="${r.docBlurred ? 1 : 0}"><button class="btn sm" data-showproof="${r.id}">${ic('i-lock')} ${t('show_proof')}</button></div><p class="hint">${t('verify_check_hint')}</p>` : `<p class="hint">${t('verify_owner_only')}</p>`) : `<p class="hint" style="color:var(--danger)">${t('verify_no_proof')}</p>`}
     ${S.me.role === 'owner' ? `<input class="input" style="margin-top:10px" data-label="${r.id}" placeholder="${t('badge_label_ph')}" maxlength="40">
     <div class="acts-row"><button class="btn sm blue" data-vd="approve" data-id="${r.id}">${ic('i-check')}${t('approve')}</button><button class="btn sm danger" data-vd="reject" data-id="${r.id}">${t('reject')}</button></div>` : ''}</div>`).join('') : empty('i-check', t('inbox_zero'), '');
@@ -1984,6 +2016,35 @@ async function businessCard(el, after) {
     <p class="hint">${t('biz_hint')}</p><div class="err" id="bzerr"></div><button class="btn primary sm" id="bzs">${t('save')}</button></div>`;
   el.querySelector('#bzs').onclick = async () => { try { await api('/api/admin/business', { method: 'POST', body: { name: $('#bzn').value, kvk: $('#bzk').value, btw: $('#bzb').value, address: $('#bza').value, email: $('#bze').value } }); S.config = await api('/api/config'); toast(t('saved_settings')); after?.(); } catch (err) { $('#bzerr').textContent = errText(err); } };
   return ok;
+}
+async function hqBackups(box) {
+  const d = await api('/api/admin/backups');
+  const fmt = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB');
+  box.innerHTML = `<div class="pad"><div class="card"><h4>${ic('i-shield')} ${t('bk_title')}</h4><p class="small" style="margin-top:0">${t('bk_text')}</p>
+    ${d.vaultSet ? '' : `<p class="banner small">${t('bk_need_vault')}</p>`}<button class="btn sm" id="bknow">${t('bk_now')}</button></div>
+    <div class="card">${d.backups.length ? d.backups.map((b) => `<div class="statrow"><span>${new Date(b.createdAt).toLocaleString(S.lang)}</span><small>${b.rows} ${t('bk_rows')} · ${fmt(b.bytes)}</small>${d.vaultSet ? `<button class="btn sm" data-bkdl="${b.id}">${ic('i-download')}</button>` : ''}</div>`).join('') : `<p class="small muted">${t('bk_none')}</p>`}</div>
+    <div class="card"><h4>${t('bk_restore')}</h4><p class="small" style="margin-top:0">${t('bk_restore_text')}</p>
+      <input class="input" type="file" id="bkfile" accept=".kringbackup"><div style="height:8px"></div>
+      <input class="input" id="bkconf" placeholder="${t('bk_type_confirm')}" autocapitalize="characters"><div class="err" id="bkerr"></div>
+      <button class="btn sm danger" id="bkrest" ${d.vaultSet ? '' : 'disabled'}>${t('bk_restore')}</button></div></div>`;
+  const askPw = () => new Promise((resolve) => { const s2 = openSheet(`<h3>${t('vault_password')}</h3><div class="body"><input class="input" type="password" id="bkpw" autocomplete="current-password"><div style="height:8px"></div><button class="btn primary block" id="bkok">${t('continue')}</button></div>`);
+    s2.querySelector('#bkok').onclick = () => { const v = s2.querySelector('#bkpw').value; closeSheet(); resolve(v); }; });
+  $('#bknow').onclick = async (e) => { e.target.disabled = true; try { await api('/api/admin/backups', { method: 'POST' }); toast(t('done')); hqBackups(box); } catch (err) { toast(errText(err)); e.target.disabled = false; } };
+  box.onclick = async (e) => {
+    const dl = e.target.closest('[data-bkdl]'); if (!dl) return;
+    const pw = await askPw(); if (!pw) return;
+    const r = await fetch(`/api/admin/backups/${dl.dataset.bkdl}/download`, { method: 'POST', headers: { 'x-kring': '1', 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); return toast(errText({ code: j.error })); }
+    const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+    a.href = url; a.download = (r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'kring.kringbackup'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 60e3);
+  };
+  $('#bkrest').onclick = async () => {
+    const f = $('#bkfile').files[0]; if (!f) return ($('#bkerr').textContent = t('bk_pick_file'));
+    if (!['HERSTEL', 'RESTORE'].includes($('#bkconf').value.trim().toUpperCase())) return ($('#bkerr').textContent = t('bk_type_confirm'));
+    const pw = await askPw(); if (!pw) return;
+    const fd = new FormData(); fd.append('file', f); fd.append('confirm', $('#bkconf').value.trim().toUpperCase()); fd.append('password', pw);
+    try { const r = await api('/api/admin/backups/restore', { method: 'POST', form: fd }); toast(t('bk_restored', { n: r.rows })); await refreshMe(); hqBackups(box); } catch (err) { $('#bkerr').textContent = errText(err); }
+  };
 }
 async function hqInsights(el) {
   const top = document.createElement('div'); el.before(top);
@@ -2187,8 +2248,14 @@ function authView(mode, adding = false) {
       <div class="or-line"><span>${t('or')}</span></div>
       <button class="btn block mastodon" id="mast" type="button">${ic('i-mastodon')}${t('login_mastodon')}</button>
       <p class="alt">${t('no_account')} <button id="tosu">${t('signup')}</button></p>
-      <p class="center small muted">${t('forgot_hint')}</p>${installBtn('btn block')}${langPicker()}</div></div>`;
+      <p class="center small"><button class="linkbtn" id="forgot" type="button">${t('forgot_pw')}</button></p>${installBtn('btn block')}${langPicker()}</div></div>`;
     $('#tosu').onclick = () => go('/signup');
+    $('#forgot').onclick = () => {
+      const b = openSheet(`<h3>${t('forgot_pw')}</h3><div class="body">${S.config?.mail ? `<p class="small muted center" style="margin-top:0">${t('forgot_text')}</p>
+        <label class="field"><span>${t('login_id')}</span><input class="input" id="fgl" autocapitalize="off" value="${esc($('#li').value)}"></label><div class="err" id="fge"></div><button class="btn primary block" id="fgs">${t('forgot_send')}</button>` : `<p class="small center" style="margin-top:0">${t('forgot_hint')}</p>`}</div>`);
+      const btn = b.querySelector('#fgs'); if (!btn) return;
+      btn.onclick = async () => { try { await api('/api/forgot', { method: 'POST', body: { login: b.querySelector('#fgl').value } }); b.querySelector('.body').innerHTML = `<p class="center">✉️</p><p class="center">${t('forgot_sent')}</p>`; } catch (err) { b.querySelector('#fge').textContent = errText(err); } };
+    };
     if (S.query.get('err') === 'mastodon') setTimeout(() => toast(t('mastodon_failed')), 300);
     $('#mast').onclick = () => {
       const b = openSheet(`<h3>${t('login_mastodon')}</h3><div class="body"><p class="muted small center" style="margin-top:0">${t('mastodon_intro')}</p>
@@ -2205,7 +2272,7 @@ function authView(mode, adding = false) {
     };
   } else {
     const max = new Date(); max.setFullYear(max.getFullYear() - (S.config?.minAge || 16));
-    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box">${addBar}<div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('signup_sub')}</p></div>
+    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box">${addBar}<div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('signup_sub')}</p></div>${LS.get('kring-invite', '') ? `<p class="banner small center">${t('invited_by', { u: esc(LS.get('kring-invite', '')) })}</p>` : ''}
       <form id="sf">
         <label class="field"><span>${t('email')}</span><input class="input" type="email" id="se" autocomplete="email" required></label>
         <label class="field"><span>${t('display_name')}</span><input class="input" id="sd" maxlength="50" autocomplete="name"></label>
@@ -2231,8 +2298,8 @@ function authView(mode, adding = false) {
       try {
         const pow = await powP;
         const consent = LS.get('kring-consent', null);
-        await api('/api/signup', { method: 'POST', body: { email: $('#se').value, displayName: $('#sd').value, username: $('#su').value, password: $('#sp').value, birthdate: $('#sb').value, country: $('#sc').value, lang: S.lang, acceptTerms: $('#st').checked, pow, consent: consent || {}, recoveryEmail: $('#sre').value, phone: $('#sph').value } });
-        await refreshMe(); LS.set('kring-nudge-until', 0); go('/'); render(); toast(t('welcome_toast'));
+        await api('/api/signup', { method: 'POST', body: { invite: LS.get('kring-invite', '') || undefined, email: $('#se').value, displayName: $('#sd').value, username: $('#su').value, password: $('#sp').value, birthdate: $('#sb').value, country: $('#sc').value, lang: S.lang, acceptTerms: $('#st').checked, pow, consent: consent || {}, recoveryEmail: $('#sre').value, phone: $('#sph').value } });
+        await refreshMe(); LS.set('kring-invite', ''); LS.set('kring-nudge-until', 0); go('/'); render(); toast(t('welcome_toast'));
       } catch (err) { $('#err').textContent = errText(err); $('#sgo').disabled = false; if (err.code === 'bot_check') location.reload(); }
     };
   }
@@ -2267,6 +2334,10 @@ function hostingNote(full = false) {
 }
 function guessCountry() {
   try { const r = new Intl.Locale(navigator.language).maximize().region; return r ? r.toLowerCase() : ''; } catch { return ''; }
+}
+function confirmView(token) {
+  $('#app').innerHTML = `<div class="auth"><div class="auth-box"><div class="brand"><svg><use href="#logo"/></svg><b>kring</b></div><p class="center" id="cfm">…</p><a class="btn primary block" href="#/">${t('continue')}</a></div></div>`;
+  api('/api/confirm-email', { method: 'POST', body: { token } }).then(async () => { $('#cfm').textContent = '✓ ' + t('email_confirmed'); if (S.me) await refreshMe(); }).catch(() => { $('#cfm').textContent = t('err_reset_invalid'); });
 }
 function resetView(token) {
   $('#app').innerHTML = `<div class="auth"><div class="auth-box"><div class="brand"><svg><use href="#logo"/></svg><b>${t('new_password')}</b></div>
@@ -2322,6 +2393,9 @@ async function syncConsent() {
 (async function boot() {
   applyTheme(); setLang(pickLang());
   try { S.config = await api('/api/config'); S.countries = S.config.countries; } catch { S.config = { minAge: 16 }; }
+  // Invite link: kring…/i/<username> → remember who invited, then show sign-up.
+  const inv = location.pathname.match(/^\/i\/([a-z0-9._]{3,30})\/?$/i);
+  if (inv) { LS.set('kring-invite', inv[1].toLowerCase()); history.replaceState(null, '', '/#/signup'); }
   await refreshMe();
   // Opened from a notification of another account on this phone: switch to that account first.
   const asId = Number(new URLSearchParams(location.search).get('as'));

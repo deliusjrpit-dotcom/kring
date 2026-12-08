@@ -12,6 +12,7 @@ import { cleanJpeg, videoExt, audioExt, stripMp4Meta, sealKey, encryptStore, loa
 import * as guard from './guard.js';
 import * as team from './team.js';
 import { nameProblem } from './names.js';
+import { sendMail, mailReady, MAIL } from './mail.js';
 import * as algo from './algo.js';
 import { seedAiUsers } from './seed.js';
 
@@ -341,7 +342,7 @@ const needBusiness = (req, res, next) => (business() ? next() : fail(res, 403, '
 app.get('/api/config', (req, res) => {
   const users = get('SELECT COUNT(*) n FROM users WHERE is_ai = 0').n;
   const b = business();
-  res.json({ business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
+  res.json({ mail: mailReady(ENV), business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
 });
 app.get('/api/challenge', (req, res) => res.json(makeChallenge()));
 
@@ -378,8 +379,18 @@ app.post('/api/signup', async (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, username, email, displayName, hash, birthdate, role, lang, country,
     b.consent?.analytics ? 1 : 0, b.consent?.ads && ageOf(birthdate) >= 18 ? 1 : 0, rec.recoveryEmail, rec.phone, now());
   const id = Number(r.lastInsertRowid);
+  // Under 18: private account by default (they can change it themselves).
+  if (ageOf(birthdate) < 18) run('UPDATE users SET private = 1 WHERE id = ?', id);
+  // Invited by a friend: remember who, follow them and let them know.
+  const inviter = b.invite ? get('SELECT * FROM users WHERE username = ? AND is_ai = 0', clean(b.invite, 30).toLowerCase().replace(/^@/, '')) : null;
+  if (inviter && !isBanned(inviter)) {
+    run('UPDATE users SET invited_by = ? WHERE id = ?', inviter.id, id);
+    run('INSERT OR IGNORE INTO follows (follower_id, followee_id, status, created_at) VALUES (?, ?, ?, ?)', id, inviter.id, inviter.private ? 'pending' : 'accepted', now());
+    notify(inviter.id, id, 'invite_joined', null, null);
+  }
   if (role === 'owner') { run("UPDATE users SET verified = 1, verified_label = 'Founder' WHERE id = ?", id); modLog({ id, username }, 'became owner', '@' + username, 'first account'); }
   setSession(req, res, id);
+  sendConfirm(id).catch(() => {});
   res.json({ ok: true });
 });
 
@@ -424,9 +435,51 @@ app.post('/api/login', async (req, res) => {
   if (!accountRoom(req, u.id)) return fail(res, 400, 'max_accounts');
   setSession(req, res, u.id);
   notify(u.id, null, 'new_login', null, deviceName(req.get('user-agent')));
+  if (u.email_verified) { const m = (MAIL[u.lang] || MAIL.en).login(u.username, deviceName(req.get('user-agent')), new Date().toLocaleString(u.lang === 'nl' ? 'nl-NL' : 'en-GB', { timeZone: 'Europe/Amsterdam' }));
+    sendMail(ENV, { to: u.email, subject: m.subject, title: m.title, lines: m.lines, button: { label: m.label, url: appUrl() + '/#/settings/sessions' } }).catch(() => {}); }
   res.json({ ok: true });
 });
+// ---------- e-mail: forgot password, confirm address ----------
+const appUrl = () => (ENV.APP_URL || 'https://kring.kringapp.workers.dev').replace(/\/$/, '');
+async function sendConfirm(userId) {
+  const u = get('SELECT * FROM users WHERE id = ?', userId); if (!u || u.email_verified || !mailReady(ENV)) return false;
+  const token = crypto.randomBytes(24).toString('hex'); temp.set('confirm:' + sha(token), { id: u.id, email: u.email }, 7 * DAY);
+  const m = (MAIL[u.lang] || MAIL.en).confirm(u.username);
+  return sendMail(ENV, { to: u.email, subject: m.subject, title: m.title, lines: m.lines, button: { label: m.label, url: appUrl() + '/#/confirm/' + token } });
+}
+// Always answers the same, so nobody can find out which e-mail addresses have an account.
+app.post('/api/forgot', async (req, res) => {
+  if (!mailReady(ENV)) return res.json({ ok: true, mail: false });
+  if (limited('forgot:' + req.ip, 5, 3600e3)) return fail(res, 429, 'too_many');
+  const login = clean(req.body?.login, 200).toLowerCase().replace(/^@/, '');
+  const u = login && get('SELECT * FROM users WHERE (username = ? OR email = ? OR recovery_email = ?) AND is_ai = 0', login, login, login);
+  if (u && !limited('forgot-user:' + u.id, 3, 3600e3)) {
+    const token = crypto.randomBytes(24).toString('hex');
+    run('INSERT INTO reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha(token), u.id, now() + 3600e3);
+    const m = (MAIL[u.lang] || MAIL.en).reset(u.username);
+    const to = [u.email, u.recovery_email].filter((x, i, a) => x && a.indexOf(x) === i);
+    await sendMail(ENV, { to, subject: m.subject, title: m.title, lines: m.lines, button: { label: m.label, url: appUrl() + '/#/reset/' + token } });
+    team.log('helper', 'sent password reset e-mail', '@' + u.username, '');
+  }
+  res.json({ ok: true, mail: true });
+});
+app.post('/api/confirm-email', (req, res) => {
+  const key = 'confirm:' + sha(String(req.body?.token || '')), c = temp.get(key);
+  if (!c) return fail(res, 400, 'reset_invalid');
+  const u = get('SELECT * FROM users WHERE id = ?', c.id);
+  if (!u || u.email !== c.email) return fail(res, 400, 'reset_invalid');
+  run('UPDATE users SET email_verified = 1 WHERE id = ?', u.id); temp.del(key);
+  res.json({ ok: true });
+});
+app.post('/api/me/confirm-email', auth, async (req, res) => {
+  if (limited('confirm:' + req.user.id, 3, 3600e3)) return fail(res, 429, 'too_many');
+  res.json({ ok: true, sent: await sendConfirm(req.user.id) });
+});
 app.post('/api/logout', (req, res) => { const switched = clearSession(req, res); res.json({ ok: true, switched }); });
+app.get('/api/me/invites', auth, (req, res) => {
+  const rows = all('SELECT * FROM users WHERE invited_by = ? ORDER BY created_at DESC LIMIT 100', req.user.id);
+  res.json({ link: appUrl() + '/i/' + req.user.username, count: rows.length, users: rows.map(userOut) });
+});
 app.get('/api/accounts', (req, res) => {
   const cur = req.user?.id;
   const list = deviceAccounts(req).map((a) => { const u = get('SELECT * FROM users WHERE id = ?', a.userId); if (!u) return null;
@@ -456,7 +509,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -1065,8 +1118,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -1172,6 +1225,7 @@ app.get('/api/suggestions', auth, (req, res) => {
       (SELECT COUNT(*) FROM follows WHERE followee_id = u.id AND status = 'accepted') fans,
       (SELECT 1 FROM follows WHERE follower_id = u.id AND followee_id = ? AND status = 'accepted') follows_me
     FROM users u WHERE u.id != ? AND (u.banned_until IS NULL OR u.banned_until < ?)
+      AND (${ageOf(req.user.birthdate) >= 18 ? "u.birthdate <= date('now', '-18 years')" : '1 = 1'})
       AND u.id NOT IN (SELECT followee_id FROM follows WHERE follower_id = ?)
       AND u.id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id = ?) AND u.id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id = ?)
     ORDER BY follows_me DESC, mutual DESC, u.is_ai ASC, fans DESC, u.last_seen DESC LIMIT 20`, me, me, me, now(), me, me, me);
@@ -1252,6 +1306,8 @@ app.get('/api/badges', auth, (req, res) => {
 // ---------- direct messages ----------
 function canMessage(me, other) {
   if (!other || other.id === me.id || blockedEither(me.id, other.id) || isBanned(other)) return false;
+  // Users under 18 only get messages from adults they follow themselves (or from Kring staff).
+  if (ageOf(other.birthdate) < 18 && ageOf(me.birthdate) >= 18 && me.role === 'user' && !follows(other.id, me.id)) return false;
   return !other.private || follows(other.id, me.id) || follows(me.id, other.id);
 }
 app.get('/api/conversations', auth, (req, res) => {
@@ -1497,6 +1553,18 @@ app.post('/api/verify', auth, upload({ maxMb: 40, accept: /^(image|video)\// }),
   const category = ['creator', 'artist', 'athlete', 'public_figure', 'journalist', 'brand', 'organisation', 'other'].includes(b.category) ? b.category : 'other';
   const reason = clean(b.reason, 800), links = clean(b.links, 800);
   if (reason.length < 10 || !links) return fail(res, 400, 'bad_request');
+  if (b.method === 'links') {
+    // No face video, no document: the owner checks the links (Kring looks for the code itself where it can).
+    const code = verifyCode(req.user), found = await findCodeOnLinks(links, code);
+    const rq = run('INSERT INTO verify_requests (user_id, category, reason, links, status, method, code, ai_check, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', req.user.id, category, reason, links, 'open', 'links', code,
+      JSON.stringify({ ok: false, confidence: 0, codeFoundAt: found, summary: found ? 'code found on ' + found : 'code not found automatically – check the links by hand', problems: [] }), now());
+    const u = req.user, stats = { ageDays: Math.floor((now() - u.created_at) / DAY), posts: get("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND status = 'ready'", u.id).n, followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", u.id).n };
+    const advice = await team.verifyAdvice({ category, reason, links }, u, stats).catch(() => null);
+    if (advice) run('UPDATE verify_requests SET note = ? WHERE id = ?', advice, Number(rq.lastInsertRowid));
+    team.log('verify', 'request without video', '@' + u.username, found ? 'code found on ' + found : 'code not found automatically');
+    notify(get("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")?.id, null, 'verify_review', null, '@' + u.username);
+    return res.json({ ok: true, result: 'owner', codeFound: !!found });
+  }
   const vf = req.files?.video?.[0], df = req.files?.doc?.[0];
   if (!vf || !/^video\//.test(vf.type)) return fail(res, 400, 'verify_video_needed');
   if (!df || !/^image\/jpeg$/.test(df.type)) return fail(res, 400, 'verify_doc_needed');
@@ -1578,8 +1646,22 @@ async function aiVerifyDecision(rid, check, advice) {
   team.log('verify', decision === 'approved' ? 'approved badge' : 'rejected badge', '@' + get('SELECT username FROM users WHERE id = ?', r.user_id)?.username, why);
   return decision;
 }
+// Verification without a video: put a personal code in the bio of another social account you link.
+const verifyCode = (u) => 'KRING-' + sha('vcode:' + u.id + ':' + (meta.get('verify_key') || '')).slice(0, 6).toUpperCase();
+async function findCodeOnLinks(links, code) {
+  const urls = String(links).split(/\s+/).filter((x) => /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(x) && !/^https:\/\/[\d.]+/.test(x)).slice(0, 4);
+  for (const url of urls) {
+    try {
+      const r = await fetch(url, { headers: { 'user-agent': 'KringVerify/1.0 (+https://kring.kringapp.workers.dev)' }, redirect: 'follow', signal: AbortSignal.timeout(6000) });
+      if (!r.ok) continue;
+      const txt = (await r.text()).slice(0, 600000);
+      if (txt.toUpperCase().includes(code)) return url;
+    } catch {}
+  }
+  return null;
+}
 app.get('/api/verify', auth, (req, res) => {
-  res.json({ request: get('SELECT category, status, created_at, handled_at FROM verify_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1', req.user.id) || null });
+  res.json({ code: verifyCode(req.user), request: get('SELECT category, status, created_at, handled_at FROM verify_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1', req.user.id) || null });
 });
 
 app.post('/api/helper', auth, async (req, res) => {
@@ -1923,7 +2005,7 @@ admin.get('/users', (req, res) => {
   if (filter === 'staff') where += " AND role != 'user'";
   if (filter === 'verified') where += ' AND verified = 1';
   const rows = all(`SELECT * FROM users WHERE ${where} ORDER BY created_at DESC LIMIT 100`, ...args);
-  res.json({ users: rows.map((u) => ({ ...userOut(u), email: isOwner(req.user) ? u.email : undefined, recoveryEmail: isOwner(req.user) ? u.recovery_email : undefined, phone: isOwner(req.user) ? u.phone : undefined, role: u.role, createdAt: u.created_at, lastSeen: u.last_seen,
+  res.json({ users: rows.map((u) => ({ ...userOut(u), invitedBy: u.invited_by ? get('SELECT username FROM users WHERE id = ?', u.invited_by)?.username : null, invites: get('SELECT COUNT(*) n FROM users WHERE invited_by = ?', u.id).n, email: isOwner(req.user) ? u.email : undefined, recoveryEmail: isOwner(req.user) ? u.recovery_email : undefined, phone: isOwner(req.user) ? u.phone : undefined, role: u.role, createdAt: u.created_at, lastSeen: u.last_seen,
     age: ageOf(u.birthdate), banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
     warnings: get('SELECT COUNT(*) n FROM warnings WHERE user_id = ?', u.id).n, strikes: strikes(u.id),
     posts: get('SELECT COUNT(*) n FROM posts WHERE user_id = ?', u.id).n, plus: hasPlus(u) })) });
@@ -2016,7 +2098,7 @@ admin.get('/verify', (req, res) => {
   const rows = all("SELECT * FROM verify_requests WHERE status = 'open' ORDER BY id ASC LIMIT 100");
   res.json({ requests: rows.map((r) => {
     const u = get('SELECT * FROM users WHERE id = ?', r.user_id);
-    return { id: r.id, category: r.category, reason: r.reason, links: r.links, ai: r.note, createdAt: r.created_at, user: userOut(u),
+    return { id: r.id, method: r.method || 'video', code: r.code, category: r.category, reason: r.reason, links: r.links, ai: r.note, createdAt: r.created_at, user: userOut(u),
       hasProof: !!r.video, docBlurred: !!r.doc_blurred, aiCheck: (() => { try { return JSON.parse(r.ai_check || 'null'); } catch { return null; } })(),
       followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", r.user_id).n, ageDays: Math.floor((now() - u.created_at) / DAY) };
   }) });
@@ -2289,8 +2371,95 @@ admin.get('/stats', ownerOnly, (req, res) => {
     watchedSpins: get('SELECT COUNT(*) n FROM views WHERE created_at > ? AND completed = 1', since).n };
   res.json({ days, from, perDay, pages, devices, countries, regions, langs, interests: top(tagCount), likedCountries: top(likedCountries), engagement, consent: { yes: consenting, total } });
 });
-app.use('/api/admin', admin);
-
+// ---------- name scan ----------
+const NAME_LABEL = { name_owner: 'looks like the owner', name_staff: 'looks like Kring staff / official', name_verified: 'looks like a verified account', name_famous: 'looks like a famous person or brand', name_fake_badge: 'fake badge in name' };
+async function scanNames() {
+  const prot = all("SELECT id, username, display_name, role FROM users WHERE (role != 'user' OR verified = 1) AND is_ai = 0 LIMIT 1000").map((p) => ({ id: p.id, owner: p.role === 'owner', names: [p.username, p.display_name] }));
+  let found = 0;
+  for (const u of all("SELECT * FROM users WHERE role = 'user' AND verified = 0 AND is_ai = 0 AND (banned_until IS NULL OR banned_until < ?)", now())) {
+    const np = await nameProblem({ username: u.username, displayName: u.display_name, bio: u.bio, selfId: u.id, protectedNames: prot });
+    if (!np || get("SELECT 1 x FROM reports WHERE target_type = 'user' AND target_id = ? AND reason = 'impersonation' AND created_at > ?", u.id, now() - 30 * DAY)) continue;
+    run(`INSERT INTO reports (target_type, target_id, author_id, source, reason, details, ai_score, status, created_at) VALUES ('user', ?, ?, 'ai', 'impersonation', ?, ?, 'open', ?)`,
+      u.id, u.id, 'Automatic name check: @' + u.username + ' / ' + u.display_name, 'Name check: ' + NAME_LABEL[np] + ' | Judge: needs a human – automatic name scan', now());
+    found++;
+  }
+  if (found) team.log('shield', 'name scan', '', `${found} account(s) sent to the queue`);
+  return found;
+}
+admin.post('/scan-names', ownerOnly, async (req, res) => res.json({ found: await scanNames() }));
+// ---------- back-ups ----------
+// Every night a copy of the whole database (not the photos and videos) is made, compressed and encrypted (AES-256-GCM)
+// and kept for 7 days in the EU media store. The owner can download one: that file is encrypted again with the
+// data-vault password, so it is useless to anyone without that password. With the file and the password Kring can be restored.
+const SKIP_TABLES = new Set(['sessions', 'reset_tokens', 'temp_kv', 'stats_views', 'push_subs', 'backups', '_cf_KV', 'sqlite_sequence']);
+const backupTables = () => all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").map((r) => r.name).filter((n) => !SKIP_TABLES.has(n));
+async function gzip(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); }
+async function gunzip(bytes) { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()); }
+async function backupKey() { let hex = meta.get('backup_key'); if (!hex) { hex = media.randomKeyHex(); meta.set('backup_key', hex); } return media.sealKey(hex); }
+async function makeBackup() {
+  const data = { kring: 1, at: now(), tables: {} }; let rows = 0;
+  for (const tname of backupTables()) { const r = all(`SELECT * FROM "${tname}"`); data.tables[tname] = r; rows += r.length; }
+  const packed = await gzip(new TextEncoder().encode(JSON.stringify(data)));
+  const name = await media.encryptStore(ENV, await backupKey(), packed, 'application/gzip');
+  run('INSERT INTO backups (name, bytes, rows, created_at) VALUES (?, ?, ?, ?)', name, packed.length, rows, now());
+  for (const old of all('SELECT * FROM backups ORDER BY id DESC LIMIT -1 OFFSET 7')) { removeFiles(old.name); run('DELETE FROM backups WHERE id = ?', old.id); }
+  team.log('analyst', 'made a back-up', '', `${rows} rows, ${Math.round(packed.length / 1024)} KB`);
+  return { rows, bytes: packed.length };
+}
+// Password-based key for downloaded files (PBKDF2, 200 000 rounds).
+async function pwKey(password, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 200000 }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+async function checkVaultPw(req, res) {
+  const k = 'vaultfail:' + req.user.id, t = now(), fails = (buckets.get(k) || []).filter((x) => t - x < 30 * 60e3);
+  if (fails.length >= 5) { fail(res, 429, 'too_many'); return null; }
+  const pw = String(req.body?.password || ''), h = meta.get('vault_hash');
+  if (!h || !(await bcrypt.compare(pw, h))) { fails.push(t); buckets.set(k, fails); modLog(req.user, 'wrong data vault password (back-up)', null); fail(res, 401, 'wrong_password'); return null; }
+  return pw;
+}
+admin.get('/backups', ownerOnly, (req, res) => res.json({ backups: all('SELECT id, bytes, rows, created_at createdAt FROM backups ORDER BY id DESC'), vaultSet: !!meta.get('vault_hash') }));
+admin.post('/backups', ownerOnly, async (req, res) => { if (limited('backup:' + req.user.id, 3, 3600e3)) return fail(res, 429, 'too_many'); const r = await makeBackup(); modLog(req.user, 'made a back-up', null); res.json({ ok: true, ...r }); });
+admin.post('/backups/:id/download', ownerOnly, async (req, res) => {
+  const pw = await checkVaultPw(req, res); if (pw === null) return;
+  const b = get('SELECT * FROM backups WHERE id = ?', Number(req.params.id)); if (!b) return fail(res, 404, 'not_found');
+  const f = await media.loadDecrypted(ENV, await backupKey(), b.name); if (!f) return fail(res, 404, 'not_found');
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await pwKey(pw, salt), f.bytes));
+  const magic = new TextEncoder().encode('KRINGBK1'), out = new Uint8Array(8 + 16 + 12 + ct.length);
+  out.set(magic, 0); out.set(salt, 8); out.set(iv, 24); out.set(ct, 36);
+  modLog(req.user, 'downloaded a back-up', null);
+  const day = new Date(b.created_at).toISOString().slice(0, 10);
+  res.stream(new Response(out, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename="kring-backup-${day}.kringbackup"`, 'Cache-Control': 'no-store' } }));
+});
+// Restore from a downloaded file. Replaces the data (photos stay as they are). A fresh back-up of the current state is made first.
+admin.post('/backups/restore', ownerOnly, upload({ maxMb: 100, accept: /.*/ }), async (req, res) => {
+  if (String(req.body?.confirm || '') !== 'HERSTEL' && String(req.body?.confirm || '') !== 'RESTORE') return fail(res, 400, 'confirm_needed');
+  const pw = await checkVaultPw(req, res); if (pw === null) return;
+  const f = req.files?.file?.[0]; if (!f) return fail(res, 400, 'bad_request');
+  const all8 = new Uint8Array(await f.arrayBuffer());
+  if (new TextDecoder().decode(all8.slice(0, 8)) !== 'KRINGBK1') return fail(res, 400, 'bad_backup');
+  let data;
+  try { const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all8.slice(24, 36) }, await pwKey(pw, all8.slice(8, 24)), all8.slice(36)); data = JSON.parse(new TextDecoder().decode(await gunzip(new Uint8Array(plain)))); }
+  catch { return fail(res, 400, 'bad_backup'); }
+  if (data?.kring !== 1 || !data.tables?.users?.length) return fail(res, 400, 'bad_backup');
+  await makeBackup();
+  const have = new Set(backupTables()); let rows = 0;
+  // Deleting users would also delete (cascade) their logins, so keep those aside and put them back afterwards.
+  const keep = { sessions: all('SELECT * FROM sessions'), push_subs: all('SELECT * FROM push_subs') };
+  const ins = (tname, r, cols) => { const ks = Object.keys(r).filter((k) => cols.has(k)); if (!ks.length) return 0;
+    run(`INSERT OR IGNORE INTO "${tname}" (${ks.map((k) => `"${k}"`).join(',')}) VALUES (${ks.map(() => '?').join(',')})`, ...ks.map((k) => r[k])); return 1; };
+  tx(() => {
+    run('PRAGMA defer_foreign_keys = ON'); // check links between tables only at the end
+    const names = Object.keys(data.tables).filter((n) => have.has(n));
+    for (const tname of names) run(`DELETE FROM "${tname}"`);
+    for (const tname of names) { const cols = new Set(all(`PRAGMA table_info("${tname}")`).map((c) => c.name)); for (const r of data.tables[tname]) rows += ins(tname, r, cols); }
+    for (const [tname, list] of Object.entries(keep)) { const cols = new Set(all(`PRAGMA table_info("${tname}")`).map((c) => c.name)); for (const r of list) if (get('SELECT 1 x FROM users WHERE id = ?', r.user_id)) ins(tname, r, cols); }
+  });
+  rankCache.clear?.();
+  modLog(req.user, 'restored a back-up', null, `${rows} rows from ${new Date(data.at).toISOString()}`);
+  res.json({ ok: true, rows, from: data.at });
+});
 app.use('/api/admin', admin);
 app.use('/api', (req, res) => fail(res, 404, 'not_found'));
 
@@ -2307,6 +2476,11 @@ async function maintenance() {
   await judgeChain;
   const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date()));
   if (hour >= 8) await team.dailyReport().catch(() => {});
+  // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
+  if (hour === 4 && now() - Number(meta.get('name_scan') || 0) > 20 * 3600e3) { meta.set('name_scan', now()); await scanNames().catch(() => {}); }
+  // Nightly back-up (around 3–4 in the morning, or when the last one is over a day old).
+  const last = get('SELECT created_at FROM backups ORDER BY id DESC LIMIT 1')?.created_at || 0;
+  if ((hour === 3 && now() - last > 20 * 3600e3) || now() - last > 26 * 3600e3) await makeBackup().catch((e) => team.log('analyst', 'back-up failed', '', String(e).slice(0, 120)));
 }
 
 export class Kring extends DurableObject {

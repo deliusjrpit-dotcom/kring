@@ -24,7 +24,9 @@
   "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
   "vars": {
     "CONTACT_EMAIL": "",
-    "OWNER_EMAIL": ""
+    "OWNER_EMAIL": "",
+    "APP_URL": "https://kring.kringapp.workers.dev",
+    "MAIL_FROM_NAME": "Kring"
   },
   "observability": { "enabled": true }
 }
