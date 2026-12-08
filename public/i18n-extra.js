@@ -274,3 +274,4 @@
     err_business_needed: 'Vul eerst je KVK-gegevens in bij Kring HQ.', err_bad_kvk: 'Een KVK-nummer heeft 8 cijfers.', err_bad_btw: 'Een Nederlands btw-id ziet eruit als NL123456789B01.',
     imprint_title: 'Wie Kring runt', imprint_hobby: 'Kring is op dit moment een niet-commercieel project: er worden geen advertenties, abonnementen of gegevens verkocht.' });
 })();
+(function () { const I = window.KRING_I18N; I.en.acc_switch_btn = 'Switch / add'; I.nl.acc_switch_btn = 'Wissel / toevoegen'; })();

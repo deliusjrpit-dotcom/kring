@@ -162,7 +162,7 @@ function shell(view, opts = {}) {
       <a href="#/notifications" class="desk-only ${on('/notifications')}">${ic('i-heart')}<span class="lbl">${t('notifications')}</span><span class="dot" data-badge="notif" hidden></span></a>
       <a href="#/messages" class="desk-only ${on('/messages')}">${ic('i-send')}<span class="lbl">${t('messages')}</span><span class="dot" data-badge="msg" hidden></span></a>
       ${me.role !== 'user' ? `<a href="#/hq" class="desk-only ${on('/hq')}">${ic('i-hq')}<span class="lbl">Kring HQ</span><span class="dot" data-badge="hq" hidden></span></a>` : ''}
-      <a href="#/u/${esc(me.username)}" class="${r === '/u/' + me.username ? 'on' : ''}" aria-label="${t('profile')}"><span class="me-av">${av(me, 28)}</span><span class="lbl">${t('profile')}</span></a>
+      <a href="#/u/${esc(me.username)}" data-longpress-acc class="${r === '/u/' + me.username ? 'on' : ''}" aria-label="${t('profile')}"><span class="me-av">${av(me, 28)}</span><span class="lbl">${t('profile')}</span></a>
       <a href="#/settings" class="desk-only ${on('/settings')}">${ic('i-settings')}<span class="lbl">${t('settings')}</span></a>
     </nav>
     <main class="main ${opts.wide ? 'wide' : ''}" id="view">${view}</main>
@@ -1191,7 +1191,7 @@ function countrySheet(onPick, canClear) {
 
 // ---------------------------------------------------------------- PROFILE
 route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list) => {
-  const v = shell(topbar(username, { back: username !== S.me.username, switcher: username === S.me.username, right: username === S.me.username ? `<a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a>` : '' }) + '<div id="pv"><div class="spin"></div></div>', { wide: true });
+  const v = shell(topbar(username, { back: username !== S.me.username, switcher: username === S.me.username, right: username === S.me.username ? `<button class="ib" data-accounts aria-label="${t('acc_switch')}" title="${t('acc_switch')}">${ic('i-users')}</button><a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a>` : '' }) + '<div id="pv"><div class="spin"></div></div>', { wide: true });
   let d;
   try { d = await api('/api/users/' + username); } catch { $('#pv').innerHTML = empty('i-users', t('user_not_found'), t('not_found_text')); return; }
   const u = d.user, me = u.id === S.me.id;
@@ -1417,6 +1417,7 @@ route(/^\/settings$/, async () => {
   shell(topbar(t('settings')) + `
     ${me.role !== 'user' ? `<div class="sect">Kring HQ</div>${li('#/hq', 'i-hq', 'Kring HQ', t('hq_sub'))}` : ''}
     <div class="sect">${t('your_account')}</div>
+    <div class="acc-card">${av(me, 44)}<span class="grow"><b>@${esc(me.username)}</b><small>${t('acc_switch_sub')}</small></span><button class="btn sm primary" data-accounts>${ic('i-users')} ${t('acc_switch_btn')}</button></div>
     ${li('#/settings/edit', 'i-users', t('edit_profile'))}
     <label class="menu-li">${ic('i-bot')}<span class="grow">${t('hide_ai')}<small>${t('hide_ai_sub')}</small></span><span class="switch"><input type="checkbox" id="hideai" ${me.hideAi ? 'checked' : ''}><i></i></span></label>
     <label class="menu-li">${ic('i-flag')}<span class="grow">${t('less_politics')}<small>${t('less_politics_sub')}</small></span><span class="switch"><input type="checkbox" id="lesspol" ${me.lessPolitics ? 'checked' : ''}><i></i></span></label>
@@ -2141,6 +2142,12 @@ async function accountsSheet() {
   };
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-accounts]')) { e.preventDefault(); accountsSheet(); } });
+// Hold your profile picture in the menu bar to switch accounts (like Instagram).
+{ let timer = null, fired = false;
+  document.addEventListener('pointerdown', (e) => { const a = e.target.closest('[data-longpress-acc]'); if (!a) return; fired = false; timer = setTimeout(() => { fired = true; accountsSheet(); }, 550); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) document.addEventListener(ev, () => clearTimeout(timer), true);
+  document.addEventListener('click', (e) => { if (fired && e.target.closest('[data-longpress-acc]')) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-longpress-acc]')) e.preventDefault(); }); }
 // ---------- phone notifications ----------
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 async function enablePush() {
@@ -2322,6 +2329,14 @@ async function syncConsent() {
   if (S.me) syncConsent();
   await render();
   cookieBanner();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller; let reloaded = false;
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then((reg) => {
+      // Look for a new version whenever the app comes back to the screen.
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // A new version took over: reload once so the newest app shows (not while typing).
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!hadController || reloaded) return; const busy = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName); if (busy) return; reloaded = true; location.reload(); });
+  }
 })();
 })();

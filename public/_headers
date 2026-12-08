@@ -11,3 +11,12 @@
 
 /seed/*
   Cache-Control: public, max-age=604800
+
+/sw.js
+  Cache-Control: no-cache
+
+/*.js
+  Cache-Control: no-cache
+
+/*.css
+  Cache-Control: no-cache
