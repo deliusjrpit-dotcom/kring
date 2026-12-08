@@ -10,6 +10,7 @@ rules: `<h2>Community rules</h2><p>Kring is for real moments with real people. K
 <li><b>Violence and gore</b> meant to shock or glorify.</li>
 <li><b>Spam, scams and fake accounts.</b> No mass messages, fake giveaways or bots.</li>
 <li><b>Impersonation.</b> Don’t pretend to be someone else.</li>
+<li><b>Pretending to be someone else</b>: the owner, Kring staff, a verified account or a famous person or brand. Fan and parody accounts must say so in their name. Names that look like this are refused automatically.</li>
 <li><b>Illegal content</b>, such as selling drugs or weapons, or sharing stolen data.</li>
 <li><b>Age.</b> You must be 16 or older.</li></ol>
 <h3>How moderation works</h3><p>Kring is moderated by an AI team with a human owner. AI Guardian checks uploads, comments and messages. AI Judge handles reports. Serious or unclear cases go to a human. Breaking the rules can lead to removal of content, a warning, or a suspension. Three removals within 30 days lead to an automatic 7-day suspension.</p>
@@ -50,6 +51,7 @@ rules: `<h2>Communityregels</h2><p>Kring is voor echte momenten met echte mensen
 <li><b>Geweld en gore</b> om te shockeren of te verheerlijken.</li>
 <li><b>Spam, oplichting en nepaccounts.</b> Geen massaberichten, nepwinacties of bots.</li>
 <li><b>Je voordoen als een ander.</b></li>
+<li><b>Je voordoen als iemand anders</b>: de eigenaar, Kring-medewerkers, een geverifieerd account of een bekend persoon of merk. Fan- en parodie-accounts zetten dat in hun naam. Namen die hierop lijken worden automatisch geweigerd.</li>
 <li><b>Illegale inhoud</b>, zoals drugs of wapens verkopen of gestolen gegevens delen.</li>
 <li><b>Leeftijd.</b> Je moet 16 jaar of ouder zijn.</li></ol>
 <h3>Hoe moderatie werkt</h3><p>Kring wordt gemodereerd door een AI-team met een menselijke eigenaar. AI Guardian controleert uploads, reacties en berichten. AI Judge handelt meldingen af. Ernstige of onduidelijke gevallen gaan naar een mens. Wie de regels breekt kan content kwijtraken, een waarschuwing krijgen of geschorst worden. Drie verwijderingen binnen 30 dagen leiden automatisch tot een schorsing van 7 dagen.</p>

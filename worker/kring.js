@@ -11,6 +11,7 @@ import * as media from './media.js';
 import { cleanJpeg, videoExt, audioExt, stripMp4Meta, sealKey, encryptStore, loadDecrypted, randomKeyHex } from './media.js';
 import * as guard from './guard.js';
 import * as team from './team.js';
+import { nameProblem } from './names.js';
 import * as algo from './algo.js';
 import { seedAiUsers } from './seed.js';
 
@@ -326,6 +327,16 @@ function checkChallenge(c) {
 // Selling ads or insights is running a business: in the Netherlands that needs a KVK registration first.
 // Until the owner fills in the KVK details, everything that earns money is switched off.
 const business = () => { try { const b = JSON.parse(meta.get('business') || 'null'); return b && /^\d{8}$/.test(b.kvk || '') ? b : null; } catch { return null; } };
+// ---------- no pretending to be someone else ----------
+async function checkName(username, displayName, bio, self = null) {
+  if (!get('SELECT 1 x FROM users WHERE is_ai = 0 LIMIT 1')) return null; // the very first account becomes the owner
+  const prot = all("SELECT id, username, display_name, role FROM users WHERE (role != 'user' OR verified = 1) AND is_ai = 0 LIMIT 1000")
+    .map((p) => ({ id: p.id, owner: p.role === 'owner', names: [p.username, p.display_name] }));
+  const askAi = ENV.AI && ENV.AI_TEAM !== 'off' ? (name) => Promise.race([
+    team.llm('You check names on a social app. Answer ONLY JSON {"famous":true|false,"who":"text"}. famous = the name clearly is (or pretends to be) a world-famous or nationally famous person, influencer, politician, athlete, band or big brand. Ordinary first names, nicknames and fan accounts (with "fan" in the name) are false.', 'Name: ' + name, true, 8000),
+    new Promise((r) => setTimeout(() => r(null), 8000))]) : null;
+  return nameProblem({ username, displayName, bio, selfId: self?.id || 0, selfVerified: !!self?.verified, selfRole: self?.role || 'user', protectedNames: prot, askAi });
+}
 const needBusiness = (req, res, next) => (business() ? next() : fail(res, 403, 'business_needed'));
 app.get('/api/config', (req, res) => {
   const users = get('SELECT COUNT(*) n FROM users WHERE is_ai = 0').n;
@@ -352,6 +363,7 @@ app.post('/api/signup', async (req, res) => {
   if (get('SELECT 1 x FROM banned_emails WHERE email = ?', email)) return fail(res, 403, 'email_banned');
   if (get('SELECT 1 x FROM users WHERE username = ?', username)) return fail(res, 409, 'username_taken');
   if (get('SELECT 1 x FROM users WHERE email = ?', email)) return fail(res, 409, 'email_taken');
+  { const np = await checkName(username, displayName, ''); if (np) return fail(res, 400, np); }
   // Names are short, so be stricter: "review" already counts as not allowed. Split dots/underscores so joined words are seen.
   const nameCheck = await guard.checkText(`${username.replace(/[._]+/g, ' ')}. ${displayName}`);
   if (nameCheck.verdict !== 'ok') return fail(res, 400, 'name_not_allowed');
@@ -457,6 +469,10 @@ app.patch('/api/me', auth, async (req, res) => {
   if (b.bio !== undefined || b.displayName !== undefined) {
     const c = await guard.checkText(displayName + '\n' + bio);
     if (c.verdict === 'block') return fail(res, 400, 'text_not_allowed');
+  }
+  if ((b.displayName !== undefined && displayName !== u.display_name) || (b.username !== undefined && clean(b.username, 30).toLowerCase() !== u.username) || (b.bio !== undefined && bio !== u.bio)) {
+    const np = await checkName(b.username !== undefined ? clean(b.username, 30).toLowerCase() : u.username, displayName, bio, u);
+    if (np) return fail(res, 400, np);
   }
   let username = u.username;
   if (b.username !== undefined && clean(b.username, 30).toLowerCase() !== u.username) {
@@ -996,6 +1012,7 @@ app.post('/api/duos', auth, async (req, res) => {
   const handle = clean(b.handle, 30).toLowerCase(), name = clean(b.name, 50);
   if (!partner || partner.id === req.user.id || blockedEither(req.user.id, partner.id) || partner.is_ai) return fail(res, 400, 'duo_partner');
   if (!/^[a-z0-9._]{3,30}$/.test(handle)) return fail(res, 400, 'bad_username');
+  { const np = await checkName(handle, clean(req.body?.name, 50) || handle, '', req.user); if (np) return fail(res, 400, np); }
   if (get('SELECT 1 x FROM duos WHERE handle = ?', handle) || get('SELECT 1 x FROM users WHERE username = ?', handle)) return fail(res, 409, 'username_taken');
   if (get('SELECT COUNT(*) n FROM duos WHERE user_a = ? OR user_b = ?', req.user.id, req.user.id).n >= 5) return fail(res, 400, 'too_many');
   const c = await guard.checkText(`${handle.replace(/[._]+/g, ' ')}. ${name}`); if (c.verdict !== 'ok') return fail(res, 400, 'name_not_allowed');
@@ -1832,6 +1849,7 @@ app.post('/api/auth/mastodon/finish', async (req, res) => {
   if (!b.acceptTerms) return fail(res, 400, 'accept_terms');
   if (get('SELECT 1 x FROM users WHERE username = ?', username)) return fail(res, 409, 'username_taken');
   const displayName = clean(b.displayName, 50) || p.name || username;
+  { const np = await checkName(username, displayName, ''); if (np) return fail(res, 400, np); }
   const nameCheck = await guard.checkText(`${username.replace(/[._]+/g, ' ')}. ${displayName}`);
   if (nameCheck.verdict !== 'ok') return fail(res, 400, 'name_not_allowed');
   const lang = LANGS.includes(b.lang) ? b.lang : 'en';

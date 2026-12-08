@@ -275,3 +275,8 @@
     imprint_title: 'Wie Kring runt', imprint_hobby: 'Kring is op dit moment een niet-commercieel project: er worden geen advertenties, abonnementen of gegevens verkocht.' });
 })();
 (function () { const I = window.KRING_I18N; I.en.acc_switch_btn = 'Switch / add'; I.nl.acc_switch_btn = 'Wissel / toevoegen'; })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { err_name_owner: 'This name looks too much like the owner of Kring. Choose another one.', err_name_staff: 'Names can’t look like Kring staff or an official account (like admin, support, official or Kring team).', err_name_verified: 'This name looks too much like a verified account. Choose another one.', err_name_famous: 'This name belongs to a well-known person or brand. Only they can use it, after verification. A fan account? Add “fan” to the name.', err_name_fake_badge: 'Badges like ✔ can’t be part of your name. Real badges come from verification.' });
+  Object.assign(I.nl, { err_name_owner: 'Deze naam lijkt te veel op de eigenaar van Kring. Kies een andere.', err_name_staff: 'Namen mogen niet lijken op Kring-medewerkers of een officieel account (zoals admin, support, officieel of Kring-team).', err_name_verified: 'Deze naam lijkt te veel op een geverifieerd account. Kies een andere.', err_name_famous: 'Deze naam hoort bij een bekend persoon of merk. Alleen zij mogen hem gebruiken, na verificatie. Een fanaccount? Zet “fan” in de naam.', err_name_fake_badge: 'Vinkjes zoals ✔ mogen niet in je naam. Echte vinkjes krijg je via verificatie.' });
+})();
