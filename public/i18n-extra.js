@@ -69,3 +69,64 @@
     st_note_geo: 'Locatie is alleen land en regio op basis van de internetverbinding, nooit gps, en alleen van mensen die statistieken hebben toegestaan.',
   });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    reposted_by_one: '{u} reposted', reposted_by_two: '{u} and {v} reposted', reposted_by_more: '{u} and {n} others reposted', liked_by_creator: 'Liked by creator',
+    spot_connect: 'Connect Spotify', spot_top: 'Your top songs', spot_recent: 'Recently played', spot_settings_sub: 'Connect your account for quick music',
+    spot_connect_text: 'Connect your Spotify account and your top songs and recently played songs appear right away when you add music. No more copying links.',
+    spot_privacy: 'Kring only reads your top songs and recently played songs. It never posts anything to Spotify. You can disconnect at any time.',
+    spot_linked_as: 'Connected as {n}', spot_linked_text: 'Your top songs and recently played songs now show up when you add music.', spot_disconnect: 'Disconnect Spotify',
+    spot_unavailable: 'Spotify connection is not switched on yet by the owner. You can still add songs with a link.', spot_error: 'Connecting Spotify did not work. Try again.', spot_connected: 'Spotify connected!',
+    user_data: 'User data', owner_only: 'Only the owner can open this.',
+    vault_locked: 'Data vault is locked', vault_locked_text: 'Enter the data vault password. It stays open for 30 minutes.', vault_setup: 'Set up the data vault',
+    vault_setup_text: 'User data is protected with a separate, strong password that only you know. Every view is logged.', vault_password: 'Data vault password',
+    vault_rules: 'At least 14 characters with upper case, lower case, a number and a symbol.', vault_open: 'Open', vault_create: 'Create data vault', vault_lock: 'Lock',
+    err_weak_vault_password: 'Too weak: use at least 14 characters with upper case, lower case, a number and a symbol.', err_vault_locked: 'The data vault is locked.', err_passwords_differ: 'The passwords are not the same.', err_vault_exists: 'The data vault already exists.', err_spotify_off: 'Spotify is not switched on yet.',
+    dv_account: 'Account', dv_age: 'Age', dv_role: 'Role', dv_verified: 'Verified', dv_ai: 'AI account', dv_created: 'Joined', dv_last_seen: 'Last active', dv_banned: 'Banned until',
+    dv_consent: 'Permissions', dv_c_stats: 'Statistics cookies', dv_c_ads: 'Personalised ads', dv_c_chrono: 'Feed in time order', dv_c_reset: 'Interests reset on',
+    dv_activity: 'Activity', dv_posts: 'Photos', dv_spins: 'Spins', dv_moments: 'Moments', dv_comments: 'Comments', dv_likesGiven: 'Likes given', dv_likesReceived: 'Likes received', dv_reposts: 'Reposts', dv_saves: 'Saved', dv_followers: 'Followers', dv_following: 'Following', dv_messagesSent: 'Messages sent', dv_spinsWatched: 'Spins watched', dv_watchMinutes: 'Minutes watched', dv_circles: 'Circles', dv_albums: 'Albums',
+    dv_safety: 'Safety', dv_strikes: 'Strikes (30 days)', dv_reports_made: 'Reports made', dv_blocked_by: 'Blocked by', dv_warnings: 'Warnings', dv_reports_against: 'Reports against', dv_modlog: 'Moderation history',
+    dv_ai_summary: 'AI Analyst summary', dv_ai_hint: 'Let AI Analyst summarise this user (contact details are not sent to the AI).', dv_ai_go: 'Summarise', ai_offline: 'The AI is not available right now.',
+    dv_recent_posts: 'Recent posts', dv_recent_comments: 'Recent comments', dv_note: 'Private messages are never shown here. Opening this page is recorded in the moderation log.',
+  });
+  Object.assign(I.nl, {
+    reposted_by_one: '{u} heeft dit herplaatst', reposted_by_two: '{u} en {v} hebben dit herplaatst', reposted_by_more: '{u} en {n} anderen hebben dit herplaatst', liked_by_creator: 'Geliket door maker',
+    spot_connect: 'Spotify koppelen', spot_top: 'Jouw topnummers', spot_recent: 'Recent beluisterd', spot_settings_sub: 'Koppel je account voor snelle muziek',
+    spot_connect_text: 'Koppel je Spotify-account, dan staan je topnummers en recent beluisterde nummers meteen klaar als je muziek toevoegt. Geen links meer kopiëren.',
+    spot_privacy: 'Kring leest alleen je topnummers en recent beluisterde nummers. Er wordt nooit iets op Spotify geplaatst. Je kunt altijd ontkoppelen.',
+    spot_linked_as: 'Gekoppeld als {n}', spot_linked_text: 'Je topnummers en recent beluisterde nummers verschijnen nu als je muziek toevoegt.', spot_disconnect: 'Spotify ontkoppelen',
+    spot_unavailable: 'Spotify koppelen is nog niet aangezet door de eigenaar. Je kunt nog steeds nummers toevoegen met een link.', spot_error: 'Spotify koppelen lukte niet. Probeer het opnieuw.', spot_connected: 'Spotify gekoppeld!',
+    user_data: 'Gebruikersgegevens', owner_only: 'Alleen de eigenaar kan dit openen.',
+    vault_locked: 'Gegevenskluis is op slot', vault_locked_text: 'Vul het wachtwoord van de gegevenskluis in. Hij blijft 30 minuten open.', vault_setup: 'Gegevenskluis instellen',
+    vault_setup_text: 'Gebruikersgegevens worden beschermd met een apart, sterk wachtwoord dat alleen jij weet. Elke keer dat je iets bekijkt wordt vastgelegd.', vault_password: 'Wachtwoord gegevenskluis',
+    vault_rules: 'Minstens 14 tekens met hoofdletters, kleine letters, een cijfer en een leesteken.', vault_open: 'Openen', vault_create: 'Gegevenskluis aanmaken', vault_lock: 'Op slot',
+    err_weak_vault_password: 'Te zwak: gebruik minstens 14 tekens met hoofdletters, kleine letters, een cijfer en een leesteken.', err_vault_locked: 'De gegevenskluis is op slot.', err_passwords_differ: 'De wachtwoorden zijn niet hetzelfde.', err_vault_exists: 'De gegevenskluis bestaat al.', err_spotify_off: 'Spotify is nog niet aangezet.',
+    dv_account: 'Account', dv_age: 'Leeftijd', dv_role: 'Rol', dv_verified: 'Geverifieerd', dv_ai: 'AI-account', dv_created: 'Lid sinds', dv_last_seen: 'Laatst actief', dv_banned: 'Verbannen tot',
+    dv_consent: 'Toestemmingen', dv_c_stats: 'Statistiekcookies', dv_c_ads: 'Persoonlijke advertenties', dv_c_chrono: 'Feed op tijd', dv_c_reset: 'Interesses gereset op',
+    dv_activity: 'Activiteit', dv_posts: 'Foto’s', dv_spins: 'Spins', dv_moments: 'Moments', dv_comments: 'Reacties', dv_likesGiven: 'Likes gegeven', dv_likesReceived: 'Likes gekregen', dv_reposts: 'Herplaatsingen', dv_saves: 'Bewaard', dv_followers: 'Volgers', dv_following: 'Volgend', dv_messagesSent: 'Berichten verstuurd', dv_spinsWatched: 'Spins bekeken', dv_watchMinutes: 'Minuten gekeken', dv_circles: 'Kringen', dv_albums: 'Albums',
+    dv_safety: 'Veiligheid', dv_strikes: 'Strikes (30 dagen)', dv_reports_made: 'Meldingen gedaan', dv_blocked_by: 'Geblokkeerd door', dv_warnings: 'Waarschuwingen', dv_reports_against: 'Meldingen over deze gebruiker', dv_modlog: 'Moderatiegeschiedenis',
+    dv_ai_summary: 'Samenvatting door AI Analyst', dv_ai_hint: 'Laat AI Analyst deze gebruiker samenvatten (contactgegevens gaan niet naar de AI).', dv_ai_go: 'Samenvatten', ai_offline: 'De AI is nu niet beschikbaar.',
+    dv_recent_posts: 'Recente posts', dv_recent_comments: 'Recente reacties', dv_note: 'Privéberichten worden hier nooit getoond. Het openen van deze pagina wordt vastgelegd in het moderatielogboek.',
+  });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    download_app: 'Download the app', download_app_sub: 'Kring on your home screen – no app store needed', app_installed: 'Kring is installed! Find it on your home screen.',
+    android_step1: 'Open this page in Chrome on your phone.', android_step2: 'Tap the menu (⋮) at the top right.', android_step3: 'Tap “Install app” or “Add to Home screen”. Kring appears between your apps.',
+    ios_step1: 'Open this page in Safari.', ios_step2: 'Tap the Share button (square with an arrow).', ios_step3: 'Tap “Add to Home Screen” and then “Add”.',
+    install_note: 'Kring installs straight from the website – no Play Store or App Store needed. It updates itself automatically.',
+  });
+  Object.assign(I.nl, {
+    download_app: 'App downloaden', download_app_sub: 'Kring op je beginscherm – zonder app store', app_installed: 'Kring is geïnstalleerd! Je vindt hem op je beginscherm.',
+    android_step1: 'Open deze pagina in Chrome op je telefoon.', android_step2: 'Tik rechtsboven op het menu (⋮).', android_step3: 'Tik op “App installeren” of “Toevoegen aan startscherm”. Kring staat dan tussen je apps.',
+    ios_step1: 'Open deze pagina in Safari.', ios_step2: 'Tik op de Deel-knop (vierkantje met pijl).', ios_step3: 'Tik op “Zet op beginscherm” en daarna op “Voeg toe”.',
+    install_note: 'Kring installeer je rechtstreeks vanaf de website – geen Play Store of App Store nodig. Hij werkt zichzelf automatisch bij.',
+  });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { dv_interests: 'Interests (algorithm)', sounds_intro: 'Kring Sounds play along with your post, moment or spin, so everyone hears them.' });
+  Object.assign(I.nl, { dv_interests: 'Interesses (algoritme)', sounds_intro: 'Kring Sounds spelen mee bij je post, moment of spin, zodat iedereen ze hoort.' });
+})();

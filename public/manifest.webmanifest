@@ -1,7 +1,7 @@
 {
   "name": "Kring",
   "short_name": "Kring",
-  "description": "Your people. Your moments. Photos, reels and moments – made in Europe.",
+  "description": "Kring – photos, spins and moments with your people. Made in Europe, data stored in the EU.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -9,9 +9,80 @@
   "background_color": "#0b0b0f",
   "theme_color": "#0b0b0f",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "id": "/",
+  "categories": [
+    "social",
+    "photo"
+  ],
+  "lang": "en",
+  "screenshots": [
+    {
+      "src": "/screenshots/home.jpg",
+      "sizes": "540x1161",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Your feed"
+    },
+    {
+      "src": "/screenshots/spins.jpg",
+      "sizes": "540x1161",
+      "type": "image/jpeg",
+      "form_factor": "narrow",
+      "label": "Spins"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "New post",
+      "url": "/#/create",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Spins",
+      "url": "/#/spins",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Messages",
+      "url": "/#/messages",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
   ]
 }

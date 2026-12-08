@@ -159,6 +159,7 @@ function postOut(viewer, p, author) {
     comments: get("SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = 'visible'", p.id).n,
     reposts: get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n,
     reposted: !!get('SELECT 1 x FROM reposts WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
+    repostFriends: all(`SELECT u.* FROM reposts r JOIN users u ON u.id = r.user_id WHERE r.post_id = ? AND (r.user_id = ? OR r.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ? AND status = 'accepted')) ORDER BY r.created_at DESC LIMIT 3`, p.id, viewer.id, viewer.id).map(userOut),
     canRepost: p.user_id !== viewer.id && p.audience === 'public' && p.kind !== 'moment' && !p.album_id && !author.private,
   };
   if (p.audience === 'circle' && p.circle_id && o.mine) o.circle = get('SELECT name FROM circles WHERE id = ?', p.circle_id)?.name;
@@ -483,7 +484,6 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
   if (capCheck.verdict === 'block') return fail(res, 400, 'text_not_allowed');
   let music = null;
   try { music = b.music ? cleanMusic(JSON.parse(b.music)) : null; } catch { music = null; }
-  if (music && music.type === 'sound' && !isVideo) music = null;
   if (music && music.type === 'sound') music.keep = b.keepOriginal === '1';
   const aiGenerated = b.aiGenerated === '1' || req.user.is_ai ? 1 : 0;
 
@@ -674,11 +674,12 @@ app.get('/api/posts/:id/comments', auth, (req, res) => {
   const p = postFor(req, res); if (!p) return;
   const rows = all(`SELECT c.*, u.username, u.display_name, u.avatar, u.verified, u.verified_label, u.plus_until, u.role, u.is_ai,
       (SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = c.id) likes,
-      (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = ?) liked
+      (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = ?) liked,
+      (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = ?) creator_liked
     FROM comments c JOIN users u ON u.id = c.user_id
-    WHERE c.post_id = ? AND (c.status = 'visible' OR c.user_id = ?) ORDER BY c.created_at ASC LIMIT 500`, req.user.id, p.id, req.user.id);
+    WHERE c.post_id = ? AND (c.status = 'visible' OR c.user_id = ?) ORDER BY c.created_at ASC LIMIT 500`, req.user.id, p.user_id, p.id, req.user.id);
   res.json({ comments: rows.filter((c) => !blockedEither(req.user.id, c.user_id)).map((c) => ({
-    id: c.id, text: c.text, createdAt: c.created_at, hidden: c.status !== 'visible', parentId: c.parent_id || null, likes: c.likes, liked: !!c.liked, byAuthor: c.user_id === p.user_id,
+    id: c.id, text: c.text, createdAt: c.created_at, hidden: c.status !== 'visible', parentId: c.parent_id || null, likes: c.likes, liked: !!c.liked, creatorLiked: !!c.creator_liked && c.user_id !== p.user_id, byAuthor: c.user_id === p.user_id,
     user: userOut({ id: c.user_id, username: c.username, display_name: c.display_name, avatar: c.avatar, verified: c.verified, verified_label: c.verified_label, plus_until: c.plus_until, role: c.role, is_ai: c.is_ai }),
     canDelete: c.user_id === req.user.id || p.user_id === req.user.id || isMod(req.user),
   })) });
@@ -1192,6 +1193,55 @@ app.get('/api/music/search', auth, async (req, res) => {
     res.json({ tracks: (j.tracks?.items || []).map(trackOut).map(cleanMusic).filter(Boolean) });
   } catch { res.json({ tracks: [], error: true }); }
 });
+// ---------- connect your own Spotify account (recently played + top tracks in the music picker) ----------
+const SPOTIFY_SCOPES = 'user-read-recently-played user-top-read';
+async function spotifyUserToken(uid) {
+  const l = get('SELECT * FROM spotify_links WHERE user_id = ?', uid);
+  if (!l) return null;
+  if (l.expires_at > now() + 60e3) return l.access_token;
+  try {
+    const j = await fetchJson('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic ' + Buffer.from(SPOTIFY_ID + ':' + SPOTIFY_SECRET).toString('base64') },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: l.refresh_token }).toString() });
+    run('UPDATE spotify_links SET access_token = ?, refresh_token = COALESCE(?, refresh_token), expires_at = ? WHERE user_id = ?', j.access_token, j.refresh_token || null, now() + j.expires_in * 1000, uid);
+    return j.access_token;
+  } catch { return null; }
+}
+app.get('/api/spotify/status', auth, (req, res) => {
+  const l = get('SELECT display_name FROM spotify_links WHERE user_id = ?', req.user.id);
+  res.json({ available: !!(SPOTIFY_ID && SPOTIFY_SECRET), connected: !!l, name: l?.display_name || null });
+});
+app.post('/api/spotify/connect', auth, (req, res) => {
+  if (!SPOTIFY_ID || !SPOTIFY_SECRET) return fail(res, 400, 'spotify_off');
+  const state = crypto.randomBytes(18).toString('hex');
+  const redirect = originOf(req) + '/api/spotify/callback';
+  temp.set('spot:' + state, { uid: req.user.id, redirect }, 15 * 60e3);
+  res.json({ url: 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: SPOTIFY_ID, response_type: 'code', redirect_uri: redirect, scope: SPOTIFY_SCOPES, state }).toString() });
+});
+app.get('/api/spotify/callback', auth, async (req, res) => {
+  const st = temp.get('spot:' + String(req.query.state || '')); temp.del('spot:' + String(req.query.state || ''));
+  if (!st || st.uid !== req.user.id || !req.query.code) return res.redirect('/#/settings/spotify?err=1');
+  try {
+    const j = await fetchJson('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic ' + Buffer.from(SPOTIFY_ID + ':' + SPOTIFY_SECRET).toString('base64') },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: String(req.query.code), redirect_uri: st.redirect }).toString() });
+    let me = {}; try { me = await fetchJson('https://api.spotify.com/v1/me', { headers: { authorization: 'Bearer ' + j.access_token } }); } catch {}
+    run(`INSERT INTO spotify_links (user_id, spotify_id, display_name, access_token, refresh_token, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET spotify_id = excluded.spotify_id, display_name = excluded.display_name, access_token = excluded.access_token, refresh_token = excluded.refresh_token, expires_at = excluded.expires_at`,
+      req.user.id, me.id || null, clean(me.display_name || me.id || 'Spotify', 80), j.access_token, j.refresh_token, now() + j.expires_in * 1000, now());
+    res.redirect('/#/settings/spotify?ok=1');
+  } catch { res.redirect('/#/settings/spotify?err=1'); }
+});
+app.delete('/api/spotify', auth, (req, res) => { run('DELETE FROM spotify_links WHERE user_id = ?', req.user.id); res.json({ ok: true }); });
+app.get('/api/spotify/mine', auth, async (req, res) => {
+  const tok = await spotifyUserToken(req.user.id);
+  if (!tok) return res.json({ connected: false, recent: [], top: [] });
+  const h = { headers: { authorization: 'Bearer ' + tok } };
+  const [rec, top] = await Promise.all([
+    fetchJson('https://api.spotify.com/v1/me/player/recently-played?limit=20', h).catch(() => ({ items: [] })),
+    fetchJson('https://api.spotify.com/v1/me/top/tracks?limit=20&time_range=short_term', h).catch(() => ({ items: [] })),
+  ]);
+  const uniq = (arr) => { const seen = new Set(); return arr.filter((x) => x && !seen.has(x.id) && seen.add(x.id)); };
+  res.json({ connected: true, recent: uniq((rec.items || []).map((i) => cleanMusic(trackOut(i.track)))), top: uniq((top.items || []).map((t) => cleanMusic(trackOut(t)))) });
+});
 app.get('/api/sounds', auth, (req, res) => {
   res.json({ sounds: all('SELECT * FROM sounds ORDER BY id DESC LIMIT 200').map((s) => ({ id: s.id, title: s.title, artist: s.artist, duration: s.duration, url: mediaUrl(s.file), license: s.license })) });
 });
@@ -1481,6 +1531,88 @@ admin.post('/appeals/:id', (req, res) => {
 admin.get('/log', (req, res) => {
   const who = req.query.who === 'ai' ? 'AND actor_id IS NULL' : req.query.who === 'humans' ? 'AND actor_id IS NOT NULL' : '';
   res.json({ log: all(`SELECT * FROM mod_log WHERE 1=1 ${who} ORDER BY id DESC LIMIT 200`) });
+});
+// ---------- User data vault: a full overview per user, owner only, behind an extra strong password ----------
+// Private messages are never shown here (only counts); reported messages appear in Reports.
+const strongPassword = (p) => typeof p === 'string' && p.length >= 14 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p) && /[^A-Za-z0-9]/.test(p);
+const vaultKey = (req) => 'vault:' + sha(cookie(req, 'kring_sid') || '');
+const vaultOpen = (req) => !!temp.get(vaultKey(req));
+admin.get('/vault', ownerOnly, (req, res) => res.json({ set: !!meta.get('vault_hash'), unlocked: vaultOpen(req) }));
+admin.post('/vault/setup', ownerOnly, async (req, res) => {
+  if (meta.get('vault_hash')) return fail(res, 409, 'vault_exists');
+  if (!strongPassword(req.body?.password)) return fail(res, 400, 'weak_vault_password');
+  meta.set('vault_hash', await bcrypt.hash(req.body.password, 12));
+  temp.set(vaultKey(req), 1, 30 * 60e3);
+  modLog(req.user, 'set up data vault', null);
+  res.json({ ok: true });
+});
+admin.post('/vault/unlock', ownerOnly, async (req, res) => {
+  const k = 'vaultfail:' + req.user.id, t = now(), fails = (buckets.get(k) || []).filter((x) => t - x < 30 * 60e3);
+  if (fails.length >= 5) return fail(res, 429, 'too_many');
+  const h = meta.get('vault_hash');
+  if (!h || !(await bcrypt.compare(String(req.body?.password || ''), h))) { fails.push(t); buckets.set(k, fails); modLog(req.user, 'wrong data vault password', null); return fail(res, 401, 'wrong_password'); }
+  buckets.delete(k);
+  temp.set(vaultKey(req), 1, 30 * 60e3);
+  modLog(req.user, 'opened data vault', null);
+  res.json({ ok: true });
+});
+admin.post('/vault/lock', ownerOnly, (req, res) => { temp.del(vaultKey(req)); res.json({ ok: true }); });
+admin.post('/vault/password', ownerOnly, async (req, res) => {
+  if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
+  if (!strongPassword(req.body?.password)) return fail(res, 400, 'weak_vault_password');
+  meta.set('vault_hash', await bcrypt.hash(req.body.password, 12));
+  modLog(req.user, 'changed data vault password', null);
+  res.json({ ok: true });
+});
+function dossier(u) {
+  const n = (sql, ...a) => get(sql, ...a).n;
+  const i = algo.interests(u.id);
+  return {
+    account: { id: u.id, username: u.username, displayName: u.display_name, email: u.email, recoveryEmail: u.recovery_email, phone: u.phone, birthdate: u.birthdate, age: ageOf(u.birthdate),
+      country: u.country, language: u.lang, role: u.role, verified: !!u.verified, verifiedLabel: u.verified_label, private: !!u.private, aiAccount: !!u.is_ai,
+      plusUntil: u.plus_until, mastodon: u.mastodon_id, spotify: get('SELECT display_name FROM spotify_links WHERE user_id = ?', u.id)?.display_name || null,
+      createdAt: u.created_at, lastSeen: u.last_seen, bio: u.bio, avatar: mediaUrl(u.avatar), banner: mediaUrl(u.banner),
+      banned: isBanned(u) ? { until: u.banned_until, reason: u.ban_reason } : null },
+    consent: { statistics: !!u.consent_analytics, personalisedAds: !!u.consent_ads, chronologicalFeed: !!u.chrono_feed, interestsResetAt: u.interests_reset || null },
+    activity: {
+      posts: n("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind = 'photo'", u.id), spins: n("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind = 'reel'", u.id),
+      moments: n("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind = 'moment'", u.id), comments: n('SELECT COUNT(*) n FROM comments WHERE user_id = ?', u.id),
+      likesGiven: n('SELECT COUNT(*) n FROM likes WHERE user_id = ?', u.id), likesReceived: n('SELECT COUNT(*) n FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.user_id = ?', u.id),
+      reposts: n('SELECT COUNT(*) n FROM reposts WHERE user_id = ?', u.id), saves: n('SELECT COUNT(*) n FROM saves WHERE user_id = ?', u.id),
+      followers: n("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", u.id), following: n("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id),
+      messagesSent: n('SELECT COUNT(*) n FROM messages WHERE from_id = ?', u.id), spinsWatched: n('SELECT COUNT(*) n FROM views WHERE user_id = ?', u.id),
+      watchMinutes: Math.round(n('SELECT COALESCE(SUM(ms), 0) n FROM views WHERE user_id = ?', u.id) / 60000),
+      circles: n('SELECT COUNT(*) n FROM circles WHERE owner_id = ?', u.id), albums: n('SELECT COUNT(*) n FROM album_members WHERE user_id = ?', u.id),
+    },
+    interests: { topics: i.tags, countries: i.countries, closestPeople: i.people.map((x) => ({ ...userOut(get('SELECT * FROM users WHERE id = ?', x.id)), score: x.score })).filter((x) => x.id) },
+    safety: {
+      strikes30d: strikes(u.id), warnings: all('SELECT reason, created_at FROM warnings WHERE user_id = ? ORDER BY id DESC LIMIT 20', u.id),
+      reportsAgainst: all('SELECT target_type, reason, status, decision, created_at FROM reports WHERE author_id = ? ORDER BY id DESC LIMIT 20', u.id),
+      reportsMade: n('SELECT COUNT(*) n FROM reports WHERE reporter_id = ?', u.id), appeals: all('SELECT target_type, status, created_at FROM appeals WHERE user_id = ? ORDER BY id DESC LIMIT 10', u.id),
+      blockedBy: n('SELECT COUNT(*) n FROM blocks WHERE blocked_id = ?', u.id), modLog: all("SELECT actor_name, action, details, created_at FROM mod_log WHERE target = ? ORDER BY id DESC LIMIT 20", '@' + u.username),
+    },
+    recentPosts: all('SELECT * FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 12', u.id).map((p) => ({ id: p.id, kind: p.kind, caption: p.caption, status: p.status, audience: p.audience, country: p.country, createdAt: p.created_at, thumb: mediaUrl(p.is_video ? p.thumb : p.media) })),
+    recentComments: all('SELECT text, status, created_at FROM comments WHERE user_id = ? ORDER BY id DESC LIMIT 10', u.id),
+  };
+}
+admin.get('/users/:id/dossier', ownerOnly, (req, res) => {
+  if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id));
+  if (!u) return fail(res, 404, 'not_found');
+  modLog(req.user, 'viewed user data', '@' + u.username);
+  res.json(dossier(u));
+});
+// AI Analyst: a short summary of one user's overview (contact details are left out before it goes to the AI).
+admin.post('/users/:id/dossier/ai', ownerOnly, async (req, res) => {
+  if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id));
+  if (!u) return fail(res, 404, 'not_found');
+  const d = dossier(u);
+  const { email, recoveryEmail, phone, birthdate, avatar, banner, ...acc } = d.account;
+  const summary = await team.llm('You are AI Analyst for the social app Kring. Summarise this user for the owner in Dutch: 4-6 short bullet points starting with "- ". Mention activity, interests, safety concerns (strikes, reports) and anything that needs attention. Be neutral and factual.',
+    JSON.stringify({ ...d, account: acc }).slice(0, 12000), false);
+  team.log('analyst', 'user summary', '@' + u.username, null);
+  res.json({ summary: summary || null });
 });
 admin.get('/ai-reports', ownerOnly, (req, res) => res.json({ reports: all('SELECT day, summary, stats FROM ai_reports ORDER BY id DESC LIMIT 30') }));
 // Ads (owner only)

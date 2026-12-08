@@ -156,7 +156,7 @@ function shell(view, opts = {}) {
       <a class="side-brand wordmark" href="#/" aria-label="Kring"><svg><use href="#logo"/></svg>kring</a>
       <a href="#/" class="${r === '/' ? 'on' : ''}" aria-label="${t('home')}">${ic(r === '/' ? 'i-home-f' : 'i-home')}<span class="lbl">${t('home')}</span></a>
       <a href="#/explore" class="${on('/explore')}" aria-label="${t('explore')}">${ic('i-search')}<span class="lbl">${t('explore')}</span></a>
-      <a href="#/create" class="create ${on('/create')}" aria-label="${t('create')}"><span>${ic('i-plus')}</span><span class="lbl">${t('create')}</span></a>
+      <a href="#/create" class="create ${on('/create')}" data-quickpick aria-label="${t('create')}"><span>${ic('i-plus')}</span><span class="lbl">${t('create')}</span></a>
       <a href="#/spins" class="${on('/spins')}" aria-label="${t('reels')}">${ic('i-reels')}<span class="lbl">${t('reels')}</span></a>
       <a href="#/notifications" class="desk-only ${on('/notifications')}">${ic('i-heart')}<span class="lbl">${t('notifications')}</span><span class="dot" data-badge="notif" hidden></span></a>
       <a href="#/messages" class="desk-only ${on('/messages')}">${ic('i-send')}<span class="lbl">${t('messages')}</span><span class="dot" data-badge="msg" hidden></span></a>
@@ -212,6 +212,14 @@ async function render() {
 }
 window.addEventListener('hashchange', render);
 
+// The + button opens the photo gallery straight away (the tap itself opens the picker).
+const quickInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*', hidden: true });
+document.body.appendChild(quickInput);
+quickInput.onchange = () => { const f = quickInput.files[0]; quickInput.value = ''; if (f) { S.pendingFile = f; if (location.hash === '#/create') render(); else go('/create'); } };
+document.addEventListener('click', (e) => {
+  const q = e.target.closest('[data-quickpick]'); if (!q || !S.me) return;
+  e.preventDefault(); e.stopPropagation(); quickInput.click();
+}, true);
 // ---------------------------------------------------------------- global clicks
 let lastTap = { k: null, t: 0 };
 document.addEventListener('click', async (e) => {
@@ -253,13 +261,27 @@ function openMusic(m) {
   if (m.type === 'spotify') {
     openSheet(`<h3>${ic('i-music')} ${esc(m.title)}</h3><div class="body"><iframe class="spotify" src="https://open.spotify.com/embed/track/${esc(m.id)}?utm_source=kring" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify"></iframe>
       <p class="muted small center">${t('spotify_note')}</p></div>`);
-  } else if (m.type === 'sound') toast(`♫ ${m.title}${m.artist ? ' · ' + m.artist : ''}`);
+  } else if (m.type === 'sound') {
+    const a = S.chipAudio || (S.chipAudio = new Audio());
+    if (m.url && a.dataset.src === m.url && !a.paused) { a.pause(); return; }
+    if (m.url) { a.src = m.url; a.dataset.src = m.url; a.play().catch(() => {}); }
+    toast(`♫ ${m.title}${m.artist ? ' · ' + m.artist : ''}`);
+  }
+}
+// "Reposted by" with the profile photos of friends who reposted it.
+function repostLine(p) {
+  const fr = (p.repostFriends && p.repostFriends.length ? p.repostFriends : p.repostedBy ? [p.repostedBy] : []);
+  if (!fr.length) return '';
+  const names = fr.map((u) => (u.id === S.me.id ? t('you') : u.username));
+  const more = Math.max(0, (p.reposts || fr.length) - fr.length);
+  const txt = more ? t('reposted_by_more', { u: esc(names[0]), n: nf(more + fr.length - 1) }) : fr.length > 1 ? t('reposted_by_two', { u: esc(names[0]), v: esc(names[1]) }) : t('reposted_by_one', { u: esc(names[0]) });
+  return `<a class="repost-by" href="#/u/${esc(fr[0].username)}">${ic('i-repeat')}<span class="stack">${fr.map((u) => av(u, 20)).join('')}</span><span>${txt}</span></a>`;
 }
 function postCard(p) {
   const u = p.user;
   const meta = [p.country ? `${flag(p.country, 16)} ${esc(countryName(p.country))}` : '', p.audience !== 'public' ? `${ic(p.audience === 'followers' ? 'i-users' : p.audience === 'album' ? 'i-album' : 'i-ring')} ${esc(p.audience === 'circle' && p.circle ? p.circle : p.audience === 'album' && p.album ? p.album.title : t('aud_' + p.audience))}` : ''].filter(Boolean).join(' · ');
   return `<article class="post" data-post="${p.id}">
-    ${p.repostedBy ? `<div class="repost-by">${ic('i-repeat')}<a href="#/u/${esc(p.repostedBy.username)}">${t(p.repostedBy.id === S.me.id ? 'you_reposted' : 'x_reposted', { u: esc(p.repostedBy.username) })}</a></div>` : ''}
+    ${repostLine(p)}
     <div class="post-h">
       <a href="#/u/${esc(u.username)}">${av(u, 36)}</a>
       <div class="meta"><a href="#/u/${esc(u.username)}">${nameTag(u)}</a>${p.suggested ? `<small>${t('suggested')}</small>` : ''}${meta ? `<small>${meta}</small>` : ''}${p.music && !p.locked ? musicChip(p.music, 'sm') : ''}${p.aiGenerated && !u.ai ? `<small class="ai-made">${ic('i-bot')} ${t('made_with_ai')}</small>` : ''}</div>
@@ -412,7 +434,7 @@ async function openComments(id) {
   const one = (c, reply) => `<div class="li cmt ${reply ? 'reply' : ''}" style="align-items:flex-start" data-cid="${c.id}">
       <a href="#/u/${esc(c.user.username)}" data-a="user" data-u="${esc(c.user.username)}">${av(c.user, reply ? 26 : 34)}</a>
       <div class="t"><div><a data-a="user" data-u="${esc(c.user.username)}" href="#/u/${esc(c.user.username)}">${nameTag(c.user)}</a>${c.byAuthor ? ` <span class="chip tiny">${t('author')}</span>` : ''} <span class="muted small">${esc(ago(c.createdAt))}</span></div>
-        <div class="cap">${richText(c.text)}</div>${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}
+        <div class="cap">${richText(c.text)}</div>${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}${c.creatorLiked ? `<div class="creator-liked">${ic('i-heart-f')} ${t('liked_by_creator')}</div>` : ''}
         <div class="cmt-acts"><button data-creply="${reply ? c.parentId : c.id}" data-cu="${esc(c.user.username)}">${t('reply')}</button>
           ${c.canDelete ? `<button data-cdel="${c.id}">${t('delete')}</button>` : `<button data-crep="${c.id}">${t('report')}</button>`}</div></div>
       <button class="ib clike ${c.liked ? 'on' : ''}" data-clike="${c.id}" aria-label="${t('like')}">${ic(c.liked ? 'i-heart-f' : 'i-heart')}<span>${c.likes ? nf(c.likes) : ''}</span></button></div>`;
@@ -564,7 +586,7 @@ function playRecap(r) {
   v.onclick = (e) => { if (e.target.closest('[data-rc=close]')) close(); };
 }
 let mv = null;
-function closeViewer() { if (!mv) return; clearTimeout(mv.timer); mv = null; const v = $('#viewer'); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; loadMoments(); }
+function closeViewer() { $('#mva')?.pause(); if (!mv) return; clearTimeout(mv.timer); mv = null; const v = $('#viewer'); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; loadMoments(); }
 function openMoments(uid) {
   const groups = S.momentGroups || []; const gi = groups.findIndex((g) => g.user.id === uid); if (gi < 0) return;
   mv = { groups, gi, i: 0, timer: null };
@@ -579,8 +601,10 @@ function showMoment() {
     <div class="mv-head">${av(g.user, 34)}<a href="#/u/${esc(g.user.username)}" style="color:#fff">${nameTag(g.user)}</a><span style="opacity:.75;font-size:13px">${esc(ago(p.createdAt))}</span><span class="grow"></span>
       ${g.user.id === S.me.id ? `<button class="ib" data-mv="del" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-mv="report" aria-label="${t('report')}">${ic('i-dots')}</button>`}
       <button class="ib" data-mv="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
-    <div class="mv-media" data-mv="tap">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}</div>
-    ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}`;
+    <div class="mv-media" data-mv="tap">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (p.music?.type === 'sound' && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}</div>
+    ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}
+    ${p.music ? `<div class="mv-music">${p.music.type === 'spotify' ? `<iframe class="spotify mini" src="https://open.spotify.com/embed/track/${esc(p.music.id)}?utm_source=kring&theme=0" height="80" allow="autoplay; clipboard-write; encrypted-media" loading="lazy" title="Spotify"></iframe>` : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
+  const mva = v.querySelector('#mva'); if (mva) { mva.muted = false; mva.play().catch(() => {}); }
   const seen = LS.get('kring-seen', {}); seen[g.user.id] = Math.max(seen[g.user.id] || 0, p.createdAt); LS.set('kring-seen', seen);
   const bar = v.querySelector(`.mv-bars i:nth-child(${mv.i + 1}) b`);
   const start = (ms) => { requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); mv.timer = setTimeout(() => stepMoment(1), ms); };
@@ -591,11 +615,13 @@ function showMoment() {
     if (k === 'close') closeViewer();
     else if (k === 'del') { clearTimeout(mv.timer); if (await confirmSheet(t('delete'), t('delete_post_q'), t('delete'))) { await api('/api/posts/' + p.id, { method: 'DELETE' }).catch(() => {}); closeViewer(); } else showMoment(); }
     else if (k === 'report') { clearTimeout(mv.timer); reportSheet('post', p.id); }
+    else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
 }
 function stepMoment(d) {
   if (!mv) return;
+  $('#mva')?.pause();
   mv.i += d;
   if (mv.i < 0) { if (mv.gi > 0) { mv.gi--; mv.i = mv.groups[mv.gi].items.length - 1; } else mv.i = 0; }
   if (mv.i >= mv.groups[mv.gi].items.length) { mv.gi++; mv.i = 0; if (mv.gi >= mv.groups.length) return closeViewer(); }
@@ -762,6 +788,7 @@ route(/^\/create$/, async () => {
     pick.ondragover = (e) => { e.preventDefault(); pick.classList.add('drag'); };
     pick.ondragleave = () => pick.classList.remove('drag');
     pick.ondrop = (e) => { e.preventDefault(); pick.classList.remove('drag'); e.dataTransfer.files[0] && choose(e.dataTransfer.files[0]); };
+    if (S.pendingFile) { const f = S.pendingFile; S.pendingFile = null; choose(f); }
   };
   const choose = async (f) => {
     if (!/^(image|video)\//.test(f.type)) return toast(t('err_bad_image'));
@@ -795,7 +822,7 @@ route(/^\/create$/, async () => {
     $('#chg').onclick = () => { draft.file = draft.blob = null; stepPick(); };
     $('#aigen').onchange = (e) => { draft.aiGenerated = e.target.checked; };
     $$('[data-o]').forEach((b) => (b.onclick = () => ({ aud: audienceSheet, country: () => countrySheet((c) => { draft.country = c; stepDetails(); }, !!draft.country), capsule: capsuleSheet,
-      music: () => musicSheet({ sounds: draft.isVideo, current: draft.music, keepOriginal: draft.keepOriginal }, (m, keep) => { draft.music = m; draft.keepOriginal = keep; stepDetails(); }) })[b.dataset.o]()));
+      music: () => musicSheet({ sounds: true, video: draft.isVideo, current: draft.music, keepOriginal: draft.keepOriginal }, (m, keep) => { draft.music = m; draft.keepOriginal = keep; stepDetails(); }) })[b.dataset.o]()));
     $('#share').onclick = submit;
   };
   const audienceSheet = async () => {
@@ -922,8 +949,9 @@ function videoMeta(file) {
   });
 }
 // Music picker: Spotify (link or search) and, for videos, Kring Sounds that get mixed into the spin.
-async function musicSheet({ sounds = false, current = null, keepOriginal = false, title } = {}, onPick) {
+async function musicSheet({ sounds = false, video = true, current = null, keepOriginal = false, title } = {}, onPick) {
   let cfg = { spotifySearch: false }; try { cfg = await api('/api/music/config'); } catch {}
+  let mine = { connected: false, recent: [], top: [] }; let spot = { available: false }; try { spot = await api('/api/spotify/status'); if (spot.connected) mine = await api('/api/spotify/mine'); } catch {}
   let list = []; if (sounds) { try { list = (await api('/api/sounds')).sounds; } catch {} }
   const tab = sounds ? 'sounds' : 'spotify';
   const b = openSheet(`<h3>${esc(title || t('add_music'))}</h3><div class="body">
@@ -931,9 +959,11 @@ async function musicSheet({ sounds = false, current = null, keepOriginal = false
     <div id="mt-sounds" ${tab === 'sounds' ? '' : 'hidden'}>
       <p class="muted small" style="margin-top:0">${t('sounds_intro')}</p>
       <div class="list" style="margin:0 -16px">${list.map((x) => `<div class="li"><button class="ib" data-play="${esc(x.url)}" aria-label="${t('preview')}">${ic('i-play')}</button><div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')} · ${Math.round(x.duration || 0)}s</small></div><button class="btn sm ${current && current.type === 'sound' && current.id === x.id ? 'primary' : ''}" data-snd="${x.id}">${t('choose')}</button></div>`).join('') || `<p class="muted small pad">${t('no_sounds')}</p>`}</div>
-      <label class="row" style="margin:12px 0"><input type="checkbox" id="keep" ${keepOriginal ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--brand)"> <span class="small">${t('keep_original')}</span></label>
+      ${video ? `<label class="row" style="margin:12px 0"><input type="checkbox" id="keep" ${keepOriginal ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--brand)"> <span class="small">${t('keep_original')}</span></label>` : ''}
     </div>
     <div id="mt-spotify" ${tab === 'spotify' ? '' : 'hidden'}>
+      ${mine.connected ? `${[['top', mine.top], ['recent', mine.recent]].filter(([, l]) => l.length).map(([k, l]) => `<div class="sect" style="padding:6px 0">${t('spot_' + k)}</div><div class="list" style="margin:0 -16px 8px">${l.slice(0, 10).map((x) => `<button class="li" style="width:100%;text-align:left" data-track="${esc(JSON.stringify(x))}">${x.thumb ? `<img class="thumb" src="${esc(x.thumb)}" alt="">` : ic('i-music')}<div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></div></button>`).join('')}</div>`).join('')}`
+        : spot.available ? `<button class="btn block spotify-btn" id="spcon" style="margin-bottom:12px">${ic('i-music')} ${t('spot_connect')}</button>` : ''}
       ${cfg.spotifySearch ? `<input class="input" id="sq" type="search" placeholder="${t('search_song')}" autocomplete="off"><div class="list" id="sr" style="margin:8px -16px"></div><p class="muted small center">${t('or')}</p>`
         : `<div class="spot-steps"><div class="row"><input class="input grow" id="sqx" type="search" placeholder="${t('search_song')}" autocomplete="off"><a class="btn spotify-btn" id="sqgo" href="https://open.spotify.com/search" target="_blank" rel="noopener">${ic('i-search')}</a></div>
            <ol class="small muted"><li>${t('spot_step1')}</li><li>${t('spot_step2')}</li><li>${t('spot_step3')}</li></ol></div>`}
@@ -952,6 +982,7 @@ async function musicSheet({ sounds = false, current = null, keepOriginal = false
     if (e.target.closest('#mrm')) done(null);
     if (e.target.closest('#slb')) { try { const r = await api('/api/music/lookup?url=' + encodeURIComponent($('#sl').value.trim())); done(r.track); } catch (err) { toast(errText(err)); } }
   };
+  $('#spcon')?.addEventListener('click', async () => { try { location.href = (await api('/api/spotify/connect', { method: 'POST' })).url; } catch (err) { toast(errText(err)); } });
   $('#sqx')?.addEventListener('input', (e) => { $('#sqgo').href = 'https://open.spotify.com/search/' + encodeURIComponent(e.target.value.trim()); });
   $('#sqx')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#sqgo').click(); } });
   $('#paste')?.addEventListener('click', async () => { try { $('#sl').value = (await navigator.clipboard.readText()).trim(); if (/spotify/.test($('#sl').value)) $('#slb').click(); } catch { toast(t('paste_manual')); } });
@@ -1204,6 +1235,8 @@ route(/^\/settings$/, async () => {
     ${li('#/settings/recovery', 'i-shield', t('recovery_title'), me.recoveryEmail || me.phone ? t('recovery_set') : t('recovery_missing'))}
     ${li('#/settings/data', 'i-globe', t('hosting_title'), t('hosting_sub'))}
     ${li('#/settings/interests', 'i-bot', t('interests_title'), t('interests_sub'))}
+    ${li('#/settings/spotify', 'i-music', 'Spotify', t('spot_settings_sub'))}
+    ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
@@ -1291,6 +1324,16 @@ route(/^\/settings\/recovery$/, async () => {
     try { await api('/api/me', { method: 'PATCH', body: { recoveryEmail: $('#re').value, phone: $('#ph').value } }); await refreshMe(); toast(t('saved_settings')); go('/settings'); }
     catch (e) { $('#err').textContent = errText(e); }
   };
+});
+route(/^\/settings\/spotify$/, async () => {
+  shell(topbar('Spotify') + '<div class="pad" id="spv"><div class="spin"></div></div>');
+  let st = { available: false }; try { st = await api('/api/spotify/status'); } catch {}
+  if (S.query.get('err')) toast(t('spot_error')); if (S.query.get('ok')) toast(t('spot_connected'));
+  $('#spv').innerHTML = !st.available ? `<p class="muted">${t('spot_unavailable')}</p>`
+    : st.connected ? `<div class="eu-note"><p><b>${t('spot_linked_as', { n: esc(st.name || 'Spotify') })}</b></p><p>${t('spot_linked_text')}</p></div><button class="btn block danger" id="spoff">${t('spot_disconnect')}</button>`
+    : `<p class="muted" style="margin-top:0">${t('spot_connect_text')}</p><button class="btn block spotify-btn" id="spon">${ic('i-music')} ${t('spot_connect')}</button><p class="hint">${t('spot_privacy')}</p>`;
+  $('#spon')?.addEventListener('click', async () => { try { location.href = (await api('/api/spotify/connect', { method: 'POST' })).url; } catch (e) { toast(errText(e)); } });
+  $('#spoff')?.addEventListener('click', async () => { await api('/api/spotify', { method: 'DELETE' }); render(); });
 });
 route(/^\/settings\/interests$/, async () => {
   shell(topbar(t('interests_title')) + '<div class="pad" id="iv"><div class="spin"></div></div>');
@@ -1388,6 +1431,50 @@ route(/^\/hq$/, async () => {
   try { await views[tab](box); } catch (e) { box.innerHTML = `<p class="pad">${errText(e)}</p>`; }
 }, { mod: true });
 
+// Per-user data overview, owner only, behind the data vault password.
+route(/^\/hq\/user\/(\d+)$/, async (id) => {
+  shell(topbar(t('user_data')) + '<div class="pad" id="dv"><div class="spin"></div></div>', { wide: true });
+  const box = $('#dv');
+  if (S.me.role !== 'owner') { box.innerHTML = `<p class="muted">${t('owner_only')}</p>`; return; }
+  const vs = await api('/api/admin/vault');
+  if (!vs.unlocked) {
+    box.innerHTML = `<div class="vault">${ic('i-lock')}<h2>${t(vs.set ? 'vault_locked' : 'vault_setup')}</h2><p class="muted">${t(vs.set ? 'vault_locked_text' : 'vault_setup_text')}</p>
+      <input class="input" type="password" id="vp" autocomplete="${vs.set ? 'current-password' : 'new-password'}" placeholder="${t('vault_password')}">
+      ${vs.set ? '' : `<input class="input" type="password" id="vp2" autocomplete="new-password" placeholder="${t('confirm_password')}" style="margin-top:8px"><p class="hint">${t('vault_rules')}</p>`}
+      <div class="err" id="err"></div><button class="btn primary block" id="vgo">${t(vs.set ? 'vault_open' : 'vault_create')}</button></div>`;
+    $('#vgo').onclick = async () => {
+      try {
+        if (!vs.set && $('#vp').value !== $('#vp2').value) throw { code: 'passwords_differ' };
+        await api(vs.set ? '/api/admin/vault/unlock' : '/api/admin/vault/setup', { method: 'POST', body: { password: $('#vp').value } }); render();
+      } catch (e) { $('#err').textContent = errText(e); }
+    };
+    $('#vp').onkeydown = (e) => { if (e.key === 'Enter') $('#vgo').click(); };
+    return;
+  }
+  let d; try { d = await api(`/api/admin/users/${id}/dossier`); } catch (e) { box.innerHTML = errText(e); return; }
+  const a = d.account, row = (k, v) => v === null || v === undefined || v === '' ? '' : `<div class="dv-row"><span>${esc(t(k))}</span><b>${v === true ? '✓' : v === false ? '–' : esc(String(v))}</b></div>`;
+  const when = (ms) => (ms ? new Date(ms).toLocaleString(S.lang) : '–');
+  const card = (title, icon, inner) => `<div class="card dv-card"><h4>${ic(icon)} ${t(title)}</h4>${inner}</div>`;
+  box.innerHTML = `<div class="row" style="gap:14px;margin-bottom:14px">${av({ ...a, displayName: a.displayName }, 64)}<div class="grow"><h2 style="margin:0">${esc(a.displayName)}</h2><a href="#/u/${esc(a.username)}" class="muted">@${esc(a.username)}</a></div>
+      <button class="btn sm" id="vlock">${ic('i-lock')} ${t('vault_lock')}</button></div>
+    <div class="dv-grid">
+    ${card('dv_account', 'i-users', row('email', a.email) + row('recovery_email', a.recoveryEmail) + row('phone', a.phone) + row('birthday', a.birthdate) + row('dv_age', a.age) + row('country', a.country ? countryName(a.country) : '') + row('language', LANG_NAMES[a.language] || a.language) + row('dv_role', a.role) + row('dv_verified', a.verified) + row('private_account', a.private) + row('dv_ai', a.aiAccount) + row('dv_created', when(a.createdAt)) + row('dv_last_seen', when(a.lastSeen)) + row('Mastodon', a.mastodon) + row('Spotify', a.spotify) + (a.banned ? row('dv_banned', when(a.banned.until) + ' – ' + a.banned.reason) : ''))}
+    ${card('dv_consent', 'i-shield', row('dv_c_stats', d.consent.statistics) + row('dv_c_ads', d.consent.personalisedAds) + row('dv_c_chrono', d.consent.chronologicalFeed) + row('dv_c_reset', d.consent.interestsResetAt ? when(d.consent.interestsResetAt) : ''))}
+    ${card('dv_activity', 'i-heart', `<div class="kpis tight">${Object.entries(d.activity).map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('dv_' + k)}</span></div>`).join('')}</div>`)}
+    ${card('dv_interests', 'i-bot', `<div class="chips">${d.interests.topics.map((x) => `<span class="chip">#${esc(x.tag)}</span>`).join('') || `<span class="muted small">${t('nothing_yet')}</span>`}</div><div class="chips">${d.interests.countries.map((x) => `<span class="chip">${flag(x.code, 16)} ${esc(countryName(x.code))}</span>`).join('')}</div>
+      <div class="chips">${d.interests.closestPeople.map((u) => `<a class="chip" href="#/u/${esc(u.username)}">${av(u, 18)} ${esc(u.username)}</a>`).join('')}</div>`)}
+    ${card('dv_safety', 'i-hq', row('dv_strikes', d.safety.strikes30d) + row('dv_reports_made', d.safety.reportsMade) + row('dv_blocked_by', d.safety.blockedBy)
+      + (d.safety.warnings.length ? `<div class="sect">${t('dv_warnings')}</div>` + d.safety.warnings.map((w) => `<div class="small">${esc(w.reason)} <span class="muted">· ${when(w.created_at)}</span></div>`).join('') : '')
+      + (d.safety.reportsAgainst.length ? `<div class="sect">${t('dv_reports_against')}</div>` + d.safety.reportsAgainst.map((r) => `<div class="small">${esc(r.target_type)} · ${esc(r.reason)} · ${esc(r.status)}${r.decision ? ' → ' + esc(r.decision) : ''} <span class="muted">· ${when(r.created_at)}</span></div>`).join('') : '')
+      + (d.safety.modLog.length ? `<div class="sect">${t('dv_modlog')}</div>` + d.safety.modLog.map((l) => `<div class="small">${esc(l.actor_name)}: ${esc(l.action)} <span class="muted">· ${when(l.created_at)}</span></div>`).join('') : ''))}
+    ${card('dv_ai_summary', 'i-bot', `<div id="aisum" class="small muted">${t('dv_ai_hint')}</div><button class="btn sm" id="aigo" style="margin-top:8px">${ic('i-bot')} ${t('dv_ai_go')}</button>`)}
+    </div>
+    ${card('dv_recent_posts', 'i-grid', d.recentPosts.length ? `<div class="grid3">${d.recentPosts.map((p) => `<a href="#/p/${p.id}" class="cell">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy">` : ''}</a>`).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`)}
+    ${card('dv_recent_comments', 'i-chat', d.recentComments.map((c) => `<div class="small" style="margin:4px 0">${esc(c.text)} <span class="muted">· ${when(c.created_at)}${c.status !== 'visible' ? ' · ' + esc(c.status) : ''}</span></div>`).join('') || `<p class="muted small">${t('nothing_yet')}</p>`)}
+    <p class="hint">${t('dv_note')}</p>`;
+  $('#vlock').onclick = async () => { await api('/api/admin/vault/lock', { method: 'POST' }); render(); };
+  $('#aigo').onclick = async () => { $('#aisum').textContent = t('processing'); try { const r = await api(`/api/admin/users/${id}/dossier/ai`, { method: 'POST' }); $('#aisum').innerHTML = r.summary ? esc(r.summary).replace(/\n/g, '<br>') : t('ai_offline'); } catch (e) { $('#aisum').textContent = errText(e); } };
+}, { mod: true });
 async function hqOverview(box) {
   const d = await api('/api/admin/overview');
   const s = d.stats;
@@ -1476,7 +1563,7 @@ async function hqUsers(box) {
       <button class="btn sm" data-u="badge" data-id="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? t('remove_badge') : t('give_badge')}</button>
       <button class="btn sm" data-u="reset" data-id="${u.id}">${t('reset_link')}</button>
       ${owner ? `<button class="btn sm" data-u="role" data-id="${u.id}" data-v="${u.role === 'mod' ? 'user' : 'mod'}">${u.role === 'mod' ? t('remove_mod') : t('make_mod')}</button>
-        <button class="btn sm" data-u="plus" data-id="${u.id}">Kring+</button><button class="btn sm" data-u="ai" data-id="${u.id}" data-v="${u.ai ? 0 : 1}">${u.ai ? t('unmark_ai') : t('mark_ai')}</button><button class="btn sm danger" data-u="delete" data-id="${u.id}" data-name="${esc(u.username)}">${t('delete_account')}</button>` : ''}</div>`}</div>`).join('') || `<p class="center muted pad">${t('no_results')}</p>`;
+        <a class="btn sm" href="#/hq/user/${u.id}">${ic('i-lock')} ${t('user_data')}</a><button class="btn sm" data-u="plus" data-id="${u.id}">Kring+</button><button class="btn sm" data-u="ai" data-id="${u.id}" data-v="${u.ai ? 0 : 1}">${u.ai ? t('unmark_ai') : t('mark_ai')}</button><button class="btn sm danger" data-u="delete" data-id="${u.id}" data-name="${esc(u.username)}">${t('delete_account')}</button>` : ''}</div>`}</div>`).join('') || `<p class="center muted pad">${t('no_results')}</p>`;
   $('#rmai')?.addEventListener('click', async () => { if (await confirmSheet(t('remove_ai_users'), t('remove_ai_users_q'), t('delete'))) { const r = await api('/api/admin/ai-users', { method: 'DELETE' }); toast(t('removed_n', { n: r.removed })); hqUsers(box); } });
   let tm; $('#uq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => go(`/hq?tab=users&q=${encodeURIComponent(e.target.value)}&filter=${$('#uf').value}`), 400); };
   $('#uf').onchange = (e) => go(`/hq?tab=users&q=${encodeURIComponent($('#uq').value)}&filter=${e.target.value}`);
@@ -1619,6 +1706,21 @@ function heroHTML() {
     <div class="stack"><h2>${t('hero_1')}<br><em>${t('hero_2')}</em></h2><p>${t('hero_sub')}</p>
     <div class="phones">${[0, 1, 2].map((i) => `<div class="phone"><div class="tile" style="height:${[120, 160, 100][i]}px;background:linear-gradient(${120 + i * 60}deg,#ff2e63,#ff7a3d,#ffb02e)"></div><div class="tile" style="height:12px;width:70%;background:#2b2b35"></div><div class="tile" style="height:12px;width:45%;background:#2b2b35"></div></div>`).join('')}</div></div></div>`;
 }
+// ---------- install as an app (Android/desktop: real app icon, no Play Store needed; iPhone: add to Home Screen) ----------
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $$('[data-install]').forEach((b) => b.hidden = false); });
+addEventListener('appinstalled', () => { installEvt = null; toast(t('app_installed')); });
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+function installBtn(cls = 'btn block') { return isStandalone() ? '' : `<button class="${cls} install-btn" data-install type="button">${ic('i-download')} ${t('download_app')}</button>`; }
+async function installApp() {
+  if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); if (r?.outcome === 'accepted') installEvt = null; return; }
+  openSheet(`<h3>${t('download_app')}</h3><div class="body">
+    ${isIOS() ? `<ol class="install-steps"><li>${t('ios_step1')}</li><li>${t('ios_step2')}</li><li>${t('ios_step3')}</li></ol>`
+      : `<ol class="install-steps"><li>${t('android_step1')}</li><li>${t('android_step2')}</li><li>${t('android_step3')}</li></ol>`}
+    <p class="hint">${t('install_note')}</p></div>`);
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) installApp(); });
 const langPicker = () => `<div class="lang-pick"><select id="lp" aria-label="${t('language')}">${Object.entries(LANG_NAMES).map(([k, n]) => `<option value="${k}" ${S.lang === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
 function bindLangPicker() { $('#lp').onchange = (e) => { setLang(e.target.value); LS.set('kring-lang-local', true); render(); }; }
 function authView(mode) {
@@ -1630,7 +1732,7 @@ function authView(mode) {
       <div class="or-line"><span>${t('or')}</span></div>
       <button class="btn block mastodon" id="mast" type="button">${ic('i-mastodon')}${t('login_mastodon')}</button>
       <p class="alt">${t('no_account')} <button id="tosu">${t('signup')}</button></p>
-      <p class="center small muted">${t('forgot_hint')}</p>${langPicker()}</div></div>`;
+      <p class="center small muted">${t('forgot_hint')}</p>${installBtn('btn block')}${langPicker()}</div></div>`;
     $('#tosu').onclick = () => go('/signup');
     if (S.query.get('err') === 'mastodon') setTimeout(() => toast(t('mastodon_failed')), 300);
     $('#mast').onclick = () => {
@@ -1665,7 +1767,7 @@ function authView(mode) {
         <label class="row" style="align-items:flex-start;margin:6px 0 14px;gap:10px"><input type="checkbox" id="st" required style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('accept_terms_html').replace('{rules}', `<a href="#/legal/rules" style="color:var(--blue)">${t('community_rules')}</a>`).replace('{terms}', `<a href="#/legal/terms" style="color:var(--blue)">${t('terms')}</a>`).replace('{privacy}', `<a href="#/legal/privacy" style="color:var(--blue)">${t('privacy_policy')}</a>`)}</span></label>
         <div class="pow" id="pow"><i></i><span>${t('bot_check_running')}</span></div>
         <div class="err" id="err"></div><button class="btn primary block" id="sgo">${t('signup')}</button></form>
-      <p class="alt">${t('have_account')} <button id="toli">${t('login')}</button></p>${langPicker()}</div></div>`;
+      <p class="alt">${t('have_account')} <button id="toli">${t('login')}</button></p>${installBtn('btn block')}${langPicker()}</div></div>`;
     $('#toli').onclick = () => go('/login');
     const powP = solvePow().then((p) => { $('#pow')?.classList.add('done'); const s = $('#pow span'); if (s) s.textContent = t('bot_check_done'); return p; });
     $('#sf').onsubmit = async (e) => {

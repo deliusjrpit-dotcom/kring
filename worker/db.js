@@ -290,6 +290,12 @@ CREATE TABLE IF NOT EXISTS reposts (
 );
 CREATE INDEX IF NOT EXISTS reposts_post ON reposts(post_id);
 CREATE INDEX IF NOT EXISTS reposts_user ON reposts(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS spotify_links (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  spotify_id TEXT, display_name TEXT,
+  access_token TEXT, refresh_token TEXT, expires_at INTEGER,
+  created_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS views_post ON views(post_id);
 CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id, status);
 
