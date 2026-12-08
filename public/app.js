@@ -224,6 +224,7 @@ document.addEventListener('click', async (e) => {
     case 'user': closeSheet(); go('/u/' + el.dataset.u); break;
     case 'like': toggleLike(id, el); break;
     case 'save': toggleSave(id, el); break;
+    case 'repost': toggleRepost(id, el); break;
     case 'comments': openComments(id); break;
     case 'share': sharePost(id); break;
     case 'postmenu': postMenu(id, el); break;
@@ -258,6 +259,7 @@ function postCard(p) {
   const u = p.user;
   const meta = [p.country ? `${flag(p.country, 16)} ${esc(countryName(p.country))}` : '', p.audience !== 'public' ? `${ic(p.audience === 'followers' ? 'i-users' : p.audience === 'album' ? 'i-album' : 'i-ring')} ${esc(p.audience === 'circle' && p.circle ? p.circle : p.audience === 'album' && p.album ? p.album.title : t('aud_' + p.audience))}` : ''].filter(Boolean).join(' · ');
   return `<article class="post" data-post="${p.id}">
+    ${p.repostedBy ? `<div class="repost-by">${ic('i-repeat')}<a href="#/u/${esc(p.repostedBy.username)}">${t(p.repostedBy.id === S.me.id ? 'you_reposted' : 'x_reposted', { u: esc(p.repostedBy.username) })}</a></div>` : ''}
     <div class="post-h">
       <a href="#/u/${esc(u.username)}">${av(u, 36)}</a>
       <div class="meta"><a href="#/u/${esc(u.username)}">${nameTag(u)}</a>${p.suggested ? `<small>${t('suggested')}</small>` : ''}${meta ? `<small>${meta}</small>` : ''}${p.music && !p.locked ? musicChip(p.music, 'sm') : ''}${p.aiGenerated && !u.ai ? `<small class="ai-made">${ic('i-bot')} ${t('made_with_ai')}</small>` : ''}</div>
@@ -267,6 +269,7 @@ function postCard(p) {
     ${p.locked ? '' : `<div class="acts">
       <button class="ib ${p.liked ? 'on' : ''}" data-a="like" data-id="${p.id}" aria-label="${t('like')}" aria-pressed="${p.liked}">${ic(p.liked ? 'i-heart-f' : 'i-heart')}</button>
       <button class="ib" data-a="comments" data-id="${p.id}" aria-label="${t('comments')}">${ic('i-chat')}</button>
+      ${p.canRepost || p.reposted ? `<button class="ib repost ${p.reposted ? 'on' : ''}" data-a="repost" data-id="${p.id}" aria-label="${t('repost')}" aria-pressed="${!!p.reposted}">${ic('i-repeat')}${p.reposts ? `<span class="n">${nf(p.reposts)}</span>` : '<span class="n"></span>'}</button>` : ''}
       <button class="ib" data-a="share" data-id="${p.id}" aria-label="${t('share')}">${ic('i-send')}</button>
       <span class="grow"></span>
       <button class="ib ${p.saved ? 'on' : ''}" data-a="save" data-id="${p.id}" aria-label="${t('save')}">${ic(p.saved ? 'i-save-f' : 'i-save')}</button>
@@ -389,34 +392,64 @@ function reportSheet(type, id) {
   };
 }
 
+// Reposts: share a public post with your followers.
+async function toggleRepost(id, el) {
+  const on = !el.classList.contains('on');
+  try {
+    const r = await api(`/api/posts/${id}/repost`, { method: on ? 'POST' : 'DELETE' });
+    $$(`[data-a=repost][data-id="${id}"]`).forEach((b) => { b.classList.toggle('on', r.reposted); b.setAttribute('aria-pressed', r.reposted); const n = b.querySelector('.n'); if (n) n.textContent = r.reposts ? nf(r.reposts) : ''; });
+    toast(t(r.reposted ? 'reposted_toast' : 'unreposted_toast'));
+  } catch (e) { toast(errText(e)); }
+}
 // ---------------------------------------------------------------- comments
 async function openComments(id) {
+  let replyTo = null;
   const b = openSheet(`<h3>${t('comments')}</h3><div id="clist" class="list" style="min-height:120px"><div class="spin"></div></div>
-    <form class="composer" id="cform" style="position:sticky;bottom:calc(-16px - var(--safe-b));margin-bottom:calc(-16px - var(--safe-b));padding-bottom:calc(10px + var(--safe-b))">${av(S.me, 32)}
-      <input class="input" id="ctext" maxlength="1000" placeholder="${t('add_comment')}" autocomplete="off" aria-label="${t('add_comment')}"><button>${t('post_btn')}</button></form>`);
-  const load = async () => {
+    <div class="composer-wrap" style="position:sticky;bottom:calc(-16px - var(--safe-b));margin-bottom:calc(-16px - var(--safe-b));background:var(--bg)">
+      <div class="reply-to" id="rto" hidden></div>
+      <form class="composer" id="cform" style="padding-bottom:calc(10px + var(--safe-b))">${av(S.me, 32)}
+      <input class="input" id="ctext" maxlength="1000" placeholder="${t('add_comment')}" autocomplete="off" aria-label="${t('add_comment')}"><button>${t('post_btn')}</button></form></div>`);
+  const one = (c, reply) => `<div class="li cmt ${reply ? 'reply' : ''}" style="align-items:flex-start" data-cid="${c.id}">
+      <a href="#/u/${esc(c.user.username)}" data-a="user" data-u="${esc(c.user.username)}">${av(c.user, reply ? 26 : 34)}</a>
+      <div class="t"><div><a data-a="user" data-u="${esc(c.user.username)}" href="#/u/${esc(c.user.username)}">${nameTag(c.user)}</a>${c.byAuthor ? ` <span class="chip tiny">${t('author')}</span>` : ''} <span class="muted small">${esc(ago(c.createdAt))}</span></div>
+        <div class="cap">${richText(c.text)}</div>${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}
+        <div class="cmt-acts"><button data-creply="${reply ? c.parentId : c.id}" data-cu="${esc(c.user.username)}">${t('reply')}</button>
+          ${c.canDelete ? `<button data-cdel="${c.id}">${t('delete')}</button>` : `<button data-crep="${c.id}">${t('report')}</button>`}</div></div>
+      <button class="ib clike ${c.liked ? 'on' : ''}" data-clike="${c.id}" aria-label="${t('like')}">${ic(c.liked ? 'i-heart-f' : 'i-heart')}<span>${c.likes ? nf(c.likes) : ''}</span></button></div>`;
+  const load = async (scroll = true) => {
     try {
       const { comments } = await api(`/api/posts/${id}/comments`);
-      $('#clist').innerHTML = comments.length ? comments.map((c) => `<div class="li" style="align-items:flex-start">
-        <a href="#/u/${esc(c.user.username)}" data-a="user" data-u="${esc(c.user.username)}">${av(c.user, 34)}</a>
-        <div class="t"><div><a data-a="user" data-u="${esc(c.user.username)}" href="#/u/${esc(c.user.username)}">${nameTag(c.user)}</a> <span class="muted small">${esc(ago(c.createdAt))}</span></div>
-          <div class="cap">${richText(c.text)}</div>${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}</div>
-        ${c.canDelete ? `<button class="ib" data-cdel="${c.id}" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-crep="${c.id}" aria-label="${t('report')}">${ic('i-dots')}</button>`}</div>`).join('')
+      const top = comments.filter((c) => !c.parentId), kids = (pid) => comments.filter((c) => c.parentId === pid);
+      $('#clist').innerHTML = top.length ? top.map((c) => one(c, false) + kids(c.id).map((r) => one(r, true)).join('')).join('')
         : `<p class="center muted" style="padding:30px 16px">${t('no_comments')}</p>`;
-      const box = $('#sheet-body').parentElement; box.scrollTop = box.scrollHeight;
+      if (scroll) { const box = $('#sheet-body').parentElement; box.scrollTop = box.scrollHeight; }
     } catch (e) { $('#clist').innerHTML = `<p class="center muted">${errText(e)}</p>`; }
+  };
+  const setReply = (cid, user) => {
+    replyTo = cid; const r = $('#rto');
+    if (!cid) { r.hidden = true; $('#ctext').placeholder = t('add_comment'); return; }
+    r.hidden = false; r.innerHTML = `${t('replying_to', { u: esc(user) })} <button type="button" id="rtox" aria-label="${t('cancel')}">${ic('i-close')}</button>`;
+    $('#rtox').onclick = () => setReply(null);
+    const inp = $('#ctext'); if (!inp.value) inp.value = '@' + user + ' '; inp.focus();
   };
   load();
   b.onclick = async (e) => {
-    const d = e.target.closest('[data-cdel]'), r = e.target.closest('[data-crep]');
-    if (d) { try { await api('/api/comments/' + d.dataset.cdel, { method: 'DELETE' }); load(); } catch (err) { toast(errText(err)); } }
+    const d = e.target.closest('[data-cdel]'), r = e.target.closest('[data-crep]'), l = e.target.closest('[data-clike]'), rp = e.target.closest('[data-creply]');
+    if (d) { try { await api('/api/comments/' + d.dataset.cdel, { method: 'DELETE' }); load(false); } catch (err) { toast(errText(err)); } }
     if (r) reportSheet('comment', Number(r.dataset.crep));
+    if (rp) setReply(Number(rp.dataset.creply), rp.dataset.cu);
+    if (l) {
+      const on = !l.classList.contains('on');
+      l.classList.toggle('on', on); l.querySelector('use').setAttribute('href', on ? '#i-heart-f' : '#i-heart');
+      try { const x = await api(`/api/comments/${l.dataset.clike}/like`, { method: on ? 'POST' : 'DELETE' }); l.querySelector('span').textContent = x.likes ? nf(x.likes) : ''; }
+      catch (err) { l.classList.toggle('on', !on); toast(errText(err)); }
+    }
   };
   $('#cform').onsubmit = async (e) => {
     e.preventDefault();
     const inp = $('#ctext'), v = inp.value.trim(); if (!v) return;
     inp.value = ''; inp.disabled = true;
-    try { await api(`/api/posts/${id}/comments`, { method: 'POST', body: { text: v } }); await load(); } catch (err) { inp.value = v; toast(errText(err)); }
+    try { await api(`/api/posts/${id}/comments`, { method: 'POST', body: { text: v, parentId: replyTo } }); setReply(null); await load(); } catch (err) { inp.value = v; toast(errText(err)); }
     inp.disabled = false; inp.focus();
   };
 }
@@ -450,14 +483,17 @@ route(/^\/$/, async () => {
       <a class="ib" href="#/notifications" aria-label="${t('notifications')}">${ic('i-heart')}<span class="dot" data-badge="notif" hidden></span></a>
       <a class="ib" href="#/messages" aria-label="${t('messages')}">${ic('i-send')}<span class="dot" data-badge="msg" hidden></span></a>
       <a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a></header>
+    <div class="feed-tabs"><button data-ft="following" class="${S.query.get('feed') === 'foryou' ? '' : 'on'}">${t('following')}</button><button data-ft="foryou" class="${S.query.get('feed') === 'foryou' ? 'on' : ''}">${t('for_you')}</button></div>
     <div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
-  loadMoments(); loadSuggestions();
+  const forYou = S.query.get('feed') === 'foryou';
+  $$('[data-ft]').forEach((b) => (b.onclick = () => go(b.dataset.ft === 'foryou' ? '/?feed=foryou' : '/')));
+  if (forYou) { $('#moments').remove(); $('#sugg').remove(); } else { loadMoments(); loadSuggestions(); }
   let next = null, done = false, count = 0;
   const ap = autoplay(v);
   const load = async () => {
     if (done) return;
     try {
-      const r = await api('/api/feed' + (next ? '?before=' + encodeURIComponent(next) : ''));
+      const r = await api('/api/feed?tab=' + (forYou ? 'foryou' : 'following') + (next ? '&before=' + encodeURIComponent(next) : ''));
       let html = '';
       r.posts.forEach((p, i) => { html += postCard(p); if ((i + 1) % 5 === 0 && r.ads[Math.floor(i / 5)]) html += adCard(r.ads[Math.floor(i / 5)]); });
       $('#feed').insertAdjacentHTML('beforeend', html); count += r.posts.length;
@@ -664,6 +700,7 @@ function reelHTML(p) {
       <button class="${p.liked ? 'on' : ''}" data-a="like" data-id="${p.id}" aria-label="${t('like')}">${ic(p.liked ? 'i-heart-f' : 'i-heart')}<span>${nf(p.likes)}</span></button>
       <button data-a="comments" data-id="${p.id}" aria-label="${t('comments')}">${ic('i-chat')}<span>${nf(p.comments)}</span></button>
       <button class="${p.saved ? 'on' : ''}" data-a="save" data-id="${p.id}" aria-label="${t('save')}">${ic(p.saved ? 'i-save-f' : 'i-save')}</button>
+      ${p.canRepost || p.reposted ? `<button class="repost ${p.reposted ? 'on' : ''}" data-a="repost" data-id="${p.id}" aria-label="${t('repost')}">${ic('i-repeat')}<span class="n">${p.reposts ? nf(p.reposts) : ''}</span></button>` : ''}
       <button data-a="share" data-id="${p.id}" aria-label="${t('share')}">${ic('i-send')}</button>
       <button data-a="postmenu" data-id="${p.id}" aria-label="${t('options')}">${ic('i-dots')}</button>
     </div><div class="progress"><i></i></div></section>`;
@@ -941,7 +978,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
   const u = d.user, me = u.id === S.me.id;
   if (list) return userListView(u, list, d);
   const tab = S.query.get('tab') || 'grid';
-  const tabs = [['grid', 'i-grid'], ['reels', 'i-reels'], ['passport', 'i-flag'], ...(me ? [['saved', 'i-save']] : [])];
+  const tabs = [['grid', 'i-grid'], ['reels', 'i-reels'], ['reposts', 'i-repeat'], ['passport', 'i-flag'], ...(me ? [['saved', 'i-save']] : [])];
   $('#pv').innerHTML = `${u.banner ? `<div class="prof-banner"><img src="${esc(u.banner)}" alt=""></div>` : ''}<div class="prof ${u.banner ? 'has-banner' : ''}">
       <div class="prof-top"><span class="prof-av">${av(u, 86)}</span>
         <div class="prof-stats"><button><b>${nf(d.counts.posts)}</b><span>${t('posts')}</span></button>
@@ -979,6 +1016,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
   if (tab === 'reels') { const rs = d.posts.filter((p) => p.isVideo); tv.innerHTML = rs.length ? `<div class="grid3 tall">${rs.map(gridCell).join('')}</div>` : empty('i-reels', t('no_reels'), ''); }
   if (tab === 'saved') { const { posts } = await api('/api/saved'); tv.innerHTML = posts.length ? `<div class="grid3">${posts.map(gridCell).join('')}</div>` : empty('i-save', t('no_saved'), t('no_saved_text')); }
   if (tab === 'passport') tv.innerHTML = passportHTML(d.passport, me);
+  if (tab === 'reposts') { const { posts } = await api(`/api/users/${u.id}/reposts`); tv.innerHTML = posts.length ? `<div class="grid3">${posts.map(gridCell).join('')}</div>` : empty('i-repeat', t('no_reposts'), me ? t('no_reposts_me') : ''); }
 });
 function passportHTML(pp, me) {
   const total = S.countries.length;
@@ -1027,6 +1065,9 @@ route(/^\/notifications$/, async () => {
       case 'appeal_lost': return t('n_appeal_lost', { note: reasonTxt });
       case 'album_join': return t('n_album_join', { u: who, album: esc(n.text || '') });
       case 'recap': return t('n_recap', { album: esc(n.text || '') });
+      case 'reply': return t('n_reply', { u: who, text: esc(n.text || '') });
+      case 'comment_like': return t('n_comment_like', { u: who });
+      case 'repost': return t('n_repost', { u: who });
       case 'failed': return t('n_failed');
       default: return esc(n.type);
     }
@@ -1162,6 +1203,7 @@ route(/^\/settings$/, async () => {
     ${li('#/settings/password', 'i-lock', t('change_password'))}
     ${li('#/settings/recovery', 'i-shield', t('recovery_title'), me.recoveryEmail || me.phone ? t('recovery_set') : t('recovery_missing'))}
     ${li('#/settings/data', 'i-globe', t('hosting_title'), t('hosting_sub'))}
+    ${li('#/settings/interests', 'i-bot', t('interests_title'), t('interests_sub'))}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
@@ -1249,6 +1291,20 @@ route(/^\/settings\/recovery$/, async () => {
     try { await api('/api/me', { method: 'PATCH', body: { recoveryEmail: $('#re').value, phone: $('#ph').value } }); await refreshMe(); toast(t('saved_settings')); go('/settings'); }
     catch (e) { $('#err').textContent = errText(e); }
   };
+});
+route(/^\/settings\/interests$/, async () => {
+  shell(topbar(t('interests_title')) + '<div class="pad" id="iv"><div class="spin"></div></div>');
+  let d; try { d = await api('/api/me/interests'); } catch (e) { $('#iv').innerHTML = errText(e); return; }
+  const chips = (arr, f) => arr.length ? `<div class="chips">${arr.map(f).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`;
+  $('#iv').innerHTML = `<p class="muted" style="margin-top:0">${t('interests_text')}</p>
+    <h4>${t('interests_tags')}</h4>${chips(d.tags, (x) => `<span class="chip">#${esc(x.tag)}</span>`)}
+    <h4>${t('interests_countries')}</h4>${chips(d.countries, (x) => `<span class="chip">${flag(x.code, 16)} ${esc(countryName(x.code))}</span>`)}
+    <h4>${t('interests_people')}</h4>${d.people.length ? `<div class="list">${d.people.map((u) => `<a class="li" href="#/u/${esc(u.username)}">${av(u, 34)}<div class="t">${nameTag(u)}</div></a>`).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`}
+    <div class="eu-note"><p>${t(d.personalisedAds ? 'interests_ads_on' : 'interests_ads_off')}</p><button class="btn sm" id="ck">${t('cookie_settings')}</button></div>
+    <button class="btn block danger" id="reset">${t('interests_reset')}</button>
+    <p class="hint">${t('interests_reset_hint')}</p>`;
+  $('#ck').onclick = () => cookieSheet();
+  $('#reset').onclick = async () => { if (await confirmSheet(t('interests_reset'), t('interests_reset_q'), t('interests_reset'))) { await api('/api/me/interests', { method: 'DELETE' }); toast(t('done')); render(); } };
 });
 route(/^\/settings\/data$/, async () => {
   try { S.config = await api('/api/config'); } catch {}
@@ -1491,7 +1547,11 @@ async function hqStats(box) {
     <div class="card"><h4>${t('st_devices')}</h4>${bars(d.devices, (k) => t('dev_' + k))}</div>
     <div class="card"><h4>${t('st_countries')}</h4>${bars(d.countries, (k) => countryName(k))}</div>
     <div class="card"><h4>${t('language')}</h4>${bars(d.langs, (k) => LANG_NAMES[k] || k)}</div>
-    <p class="muted small pad">${t('st_note')}</p>`;
+    <div class="card"><h4>${t('st_regions')}</h4>${bars(d.regions || [], (k) => { const [c, r] = k.split(' · '); return countryName(c) + ' · ' + r; })}</div>
+    <div class="card"><h4>${t('st_interests')}</h4>${bars(d.interests || [], (k) => '#' + k)}</div>
+    <div class="card"><h4>${t('st_liked_countries')}</h4>${bars(d.likedCountries || [], (k) => countryName(k))}</div>
+    ${d.engagement ? `<div class="kpis">${Object.entries(d.engagement).map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('st_' + k)}</span></div>`).join('')}</div>` : ''}
+    <p class="muted small pad">${t('st_note')} ${t('st_note_geo')}</p>`;
   box.onclick = (e) => { const x = e.target.closest('[data-days]'); if (x) go('/hq?tab=stats&days=' + x.dataset.days); };
 }
 async function hqLog(box) {

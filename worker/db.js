@@ -275,6 +275,21 @@ CREATE TABLE IF NOT EXISTS meta (
   v TEXT
 );
 CREATE INDEX IF NOT EXISTS likes_post ON likes(post_id);
+CREATE TABLE IF NOT EXISTS comment_likes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  comment_id INTEGER NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, comment_id)
+);
+CREATE INDEX IF NOT EXISTS comment_likes_c ON comment_likes(comment_id);
+CREATE TABLE IF NOT EXISTS reposts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS reposts_post ON reposts(post_id);
+CREATE INDEX IF NOT EXISTS reposts_user ON reposts(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS views_post ON views(post_id);
 CREATE INDEX IF NOT EXISTS follows_followee ON follows(followee_id, status);
 
@@ -285,6 +300,8 @@ const fix = (a) => a.map((v) => (v === undefined ? null : typeof v === 'boolean'
 export function bindDb(state) {
   storage = state.storage; sql = state.storage.sql;
   for (const stmt of SCHEMA.replace(/--[^\n]*/g, '').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) sql.exec(stmt);
+  // Columns added after the first launch.
+  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT']) { try { sql.exec(m); } catch { /* already there */ } }
   try { sql.exec('PRAGMA foreign_keys = ON'); } catch { /* not allowed: DO enforces them already */ }
 }
 export const get = (q, ...a) => sql.exec(q, ...fix(a)).toArray()[0];

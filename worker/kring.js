@@ -157,6 +157,9 @@ function postOut(viewer, p, author) {
     liked: !!get('SELECT 1 x FROM likes WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
     saved: !!get('SELECT 1 x FROM saves WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
     comments: get("SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = 'visible'", p.id).n,
+    reposts: get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n,
+    reposted: !!get('SELECT 1 x FROM reposts WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
+    canRepost: p.user_id !== viewer.id && p.audience === 'public' && p.kind !== 'moment' && !p.album_id && !author.private,
   };
   if (p.audience === 'circle' && p.circle_id && o.mine) o.circle = get('SELECT name FROM circles WHERE id = ?', p.circle_id)?.name;
   if (p.album_id) { const a = get('SELECT id, title FROM albums WHERE id = ?', p.album_id); if (a) o.album = a; }
@@ -326,6 +329,18 @@ app.patch('/api/me', auth, async (req, res) => {
   }
   run('UPDATE users SET display_name = ?, bio = ?, username = ?, private = ?, lang = ?, country = ?, chrono_feed = ?, song = ?, recovery_email = ?, phone = ? WHERE id = ?', displayName, bio, username, priv, lang, country, chrono, song, recoveryEmail, phone, u.id);
   if (u.private && !priv) run("UPDATE follows SET status = 'accepted' WHERE followee_id = ? AND status = 'pending'", u.id);
+  res.json({ ok: true });
+});
+// "Your interests": what the algorithm learned from your likes, saves, comments, reposts and watch time.
+app.get('/api/me/interests', auth, (req, res) => {
+  const i = algo.interests(req.user.id);
+  res.json({ ...i, people: i.people.map((x) => ({ ...userOut(get('SELECT * FROM users WHERE id = ?', x.id)), score: x.score })).filter((x) => x.id),
+    since: req.user.interests_reset || null, personalisedAds: !!req.user.consent_ads });
+});
+app.delete('/api/me/interests', auth, (req, res) => {
+  run('UPDATE users SET interests_reset = ? WHERE id = ?', now(), req.user.id);
+  algo.forget(req.user.id);
+  for (const k of [...rankCache.keys()]) if (k.endsWith(':' + req.user.id)) rankCache.delete(k);
   res.json({ ok: true });
 });
 app.post('/api/me/consent', auth, (req, res) => {
@@ -529,8 +544,30 @@ function visiblePage(viewer, rows, limit) {
   }
   return out;
 }
+// Reposts by people you follow (public posts only), newest first.
+function followedReposts(viewer, since) {
+  const rows = all(`SELECT p.*, r.user_id AS _rby, r.created_at AS _rat FROM reposts r JOIN posts p ON p.id = r.post_id
+    WHERE r.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ? AND status = 'accepted') AND r.created_at > ? AND p.user_id != ?
+    ORDER BY r.created_at DESC LIMIT 150`, viewer.id, since, viewer.id);
+  const seen = new Set(), out = [];
+  for (const p of rows) { if (seen.has(p.id) || !canSee(viewer, p) || isLocked(viewer, p)) continue; seen.add(p.id); out.push(p); }
+  return out;
+}
+const repostedByOut = (p) => (p._rby ? userOut(get('SELECT * FROM users WHERE id = ?', p._rby)) : null);
 app.get('/api/feed', auth, (req, res) => {
   const me = req.user.id;
+  // "For you": the algorithm picks from everything public on Kring, also from people you don't follow.
+  if (req.query.tab === 'foryou') {
+    const offset = Math.max(0, Number(String(req.query.before || '').replace(/^o/, '')) || 0);
+    const list = cachedRank('foryou:' + me, offset === 0, () => {
+      const rows = all(`SELECT p.* FROM posts p JOIN users u ON u.id = p.user_id WHERE p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND u.private = 0
+        AND p.user_id != ? AND p.album_id IS NULL AND p.created_at > ? ORDER BY p.created_at DESC LIMIT 500`, me, now() - 45 * DAY);
+      return algo.rank(me, rows.filter((p) => canSee(req.user, p) && !isLocked(req.user, p)));
+    });
+    const slice = list.slice(offset, offset + PAGE);
+    const posts = slice.map((p) => ({ ...postOut(req.user, p), suggested: p.user_id !== me && !follows(me, p.user_id) }));
+    return res.json({ posts, ads: pickAds(req.user, 'feed', Math.floor(posts.length / 5)), next: offset + PAGE < list.length ? 'o' + (offset + PAGE) : null });
+  }
   if (req.user.chrono_feed) {
     const before = Number(String(req.query.before || '').replace(/^b/, '')) || now() + 1;
     const rows = all(`SELECT * FROM posts WHERE kind IN ('photo','reel') AND audience != 'album' AND (status = 'ready' OR user_id = ?) AND created_at < ?
@@ -547,15 +584,17 @@ app.get('/api/feed', auth, (req, res) => {
   const suggested = all(`SELECT p.* FROM posts p JOIN users u ON u.id = p.user_id WHERE p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND u.private = 0
     AND p.user_id != ? AND p.user_id NOT IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND p.created_at > ? ORDER BY p.created_at DESC LIMIT 200`, me, me, now() - 14 * DAY)
     .filter((p) => canSee(req.user, p) && !isLocked(req.user, p));
+  const have = new Set(followed.map((p) => p.id));
+  for (const p of followedReposts(req.user, now() - 14 * DAY)) if (!have.has(p.id)) { have.add(p.id); followed.push(p); }
   const merged = cachedRank('feed:' + me, offset === 0, () => {
-    const a = algo.rank(me, followed, { followingFeed: true }), sg = algo.rank(me, suggested);
+    const a = algo.rank(me, followed, { followingFeed: true }), sg = algo.rank(me, suggested.filter((p) => !have.has(p.id)));
     const m = []; let si = 0;
     a.forEach((p, k) => { m.push(p); if ((k + 1) % 4 === 0 && sg[si]) m.push({ ...sg[si++], _suggested: true }); });
     while (si < sg.length) m.push({ ...sg[si++], _suggested: true });
     return m;
   });
   const slice = merged.slice(offset, offset + PAGE);
-  const posts = slice.map((p) => ({ ...postOut(req.user, p), suggested: !!p._suggested }));
+  const posts = slice.map((p) => ({ ...postOut(req.user, p), suggested: !!p._suggested, repostedBy: repostedByOut(p) }));
   res.json({ posts, ads: pickAds(req.user, 'feed', Math.floor(posts.length / 5)), next: offset + PAGE < merged.length ? 'o' + (offset + PAGE) : null });
 });
 function score(p) {
@@ -633,11 +672,14 @@ app.get('/api/saved', auth, (req, res) => {
 });
 app.get('/api/posts/:id/comments', auth, (req, res) => {
   const p = postFor(req, res); if (!p) return;
-  const rows = all(`SELECT c.*, u.username, u.display_name, u.avatar, u.verified, u.verified_label, u.plus_until, u.role FROM comments c JOIN users u ON u.id = c.user_id
-    WHERE c.post_id = ? AND (c.status = 'visible' OR c.user_id = ?) ORDER BY c.created_at ASC LIMIT 500`, p.id, req.user.id);
+  const rows = all(`SELECT c.*, u.username, u.display_name, u.avatar, u.verified, u.verified_label, u.plus_until, u.role, u.is_ai,
+      (SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = c.id) likes,
+      (SELECT 1 FROM comment_likes l WHERE l.comment_id = c.id AND l.user_id = ?) liked
+    FROM comments c JOIN users u ON u.id = c.user_id
+    WHERE c.post_id = ? AND (c.status = 'visible' OR c.user_id = ?) ORDER BY c.created_at ASC LIMIT 500`, req.user.id, p.id, req.user.id);
   res.json({ comments: rows.filter((c) => !blockedEither(req.user.id, c.user_id)).map((c) => ({
-    id: c.id, text: c.text, createdAt: c.created_at, hidden: c.status !== 'visible',
-    user: userOut({ id: c.user_id, username: c.username, display_name: c.display_name, avatar: c.avatar, verified: c.verified, verified_label: c.verified_label, plus_until: c.plus_until, role: c.role }),
+    id: c.id, text: c.text, createdAt: c.created_at, hidden: c.status !== 'visible', parentId: c.parent_id || null, likes: c.likes, liked: !!c.liked, byAuthor: c.user_id === p.user_id,
+    user: userOut({ id: c.user_id, username: c.username, display_name: c.display_name, avatar: c.avatar, verified: c.verified, verified_label: c.verified_label, plus_until: c.plus_until, role: c.role, is_ai: c.is_ai }),
     canDelete: c.user_id === req.user.id || p.user_id === req.user.id || isMod(req.user),
   })) });
 });
@@ -648,14 +690,49 @@ app.post('/api/posts/:id/comments', auth, async (req, res) => {
   if (team.shieldCheck(req.user.id, 'comment')) return fail(res, 403, 'banned');
   const c = await guard.checkText(text);
   if (c.verdict === 'block') { team.log('guardian', 'blocked comment', '@' + req.user.username, c.note); return fail(res, 400, 'text_not_allowed'); }
-  const r = run("INSERT INTO comments (post_id, user_id, text, status, created_at) VALUES (?, ?, ?, 'visible', ?)", p.id, req.user.id, text, now());
+  let parent = req.body?.parentId ? get('SELECT id, user_id, parent_id FROM comments WHERE id = ? AND post_id = ?', Number(req.body.parentId), p.id) : null;
+  if (parent && parent.parent_id) parent = get('SELECT id, user_id, parent_id FROM comments WHERE id = ?', parent.parent_id) || parent; // replies stay one level deep
+  const r = run("INSERT INTO comments (post_id, user_id, text, status, parent_id, created_at) VALUES (?, ?, ?, 'visible', ?, ?)", p.id, req.user.id, text, parent ? parent.id : null, now());
   const cid = Number(r.lastInsertRowid);
+  if (parent && parent.user_id !== p.user_id) notify(parent.user_id, req.user.id, 'reply', p.id, text.slice(0, 120));
   if (c.verdict === 'review') {
     const rr = run(`INSERT INTO reports (target_type, target_id, author_id, source, reason, details, ai_score, status, created_at) VALUES ('comment', ?, ?, 'ai', 'guardian', 'Flagged by AI Guardian', ?, 'open', ?)`, cid, req.user.id, c.note, now());
     queueReport(Number(rr.lastInsertRowid));
   }
   notify(p.user_id, req.user.id, 'comment', p.id, text.slice(0, 120));
   res.json({ ok: true, id: cid });
+});
+app.post('/api/comments/:id/like', auth, (req, res) => {
+  const c = get("SELECT * FROM comments WHERE id = ? AND status = 'visible'", Number(req.params.id));
+  const p = c && get('SELECT * FROM posts WHERE id = ?', c.post_id);
+  if (!c || !p || !canSee(req.user, p) || blockedEither(req.user.id, c.user_id)) return fail(res, 404, 'not_found');
+  const r = run('INSERT OR IGNORE INTO comment_likes (user_id, comment_id, created_at) VALUES (?, ?, ?)', req.user.id, c.id, now());
+  if (r.changes && !get("SELECT 1 x FROM notifications WHERE user_id = ? AND actor_id = ? AND type = 'comment_like' AND text = ?", c.user_id, req.user.id, String(c.id))) notify(c.user_id, req.user.id, 'comment_like', p.id, String(c.id));
+  res.json({ likes: get('SELECT COUNT(*) n FROM comment_likes WHERE comment_id = ?', c.id).n });
+});
+app.delete('/api/comments/:id/like', auth, (req, res) => {
+  run('DELETE FROM comment_likes WHERE user_id = ? AND comment_id = ?', req.user.id, Number(req.params.id));
+  res.json({ likes: get('SELECT COUNT(*) n FROM comment_likes WHERE comment_id = ?', Number(req.params.id)).n });
+});
+// Reposts: share someone's public post with your own followers.
+app.post('/api/posts/:id/repost', auth, (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  const author = get('SELECT * FROM users WHERE id = ?', p.user_id);
+  if (p.user_id === req.user.id || p.audience !== 'public' || p.kind === 'moment' || p.album_id || author.private) return fail(res, 400, 'cannot_repost');
+  if (team.shieldCheck(req.user.id, 'follow')) return fail(res, 403, 'banned');
+  const r = run('INSERT OR IGNORE INTO reposts (user_id, post_id, created_at) VALUES (?, ?, ?)', req.user.id, p.id, now());
+  if (r.changes) notify(p.user_id, req.user.id, 'repost', p.id);
+  res.json({ reposts: get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n, reposted: true });
+});
+app.delete('/api/posts/:id/repost', auth, (req, res) => {
+  run('DELETE FROM reposts WHERE user_id = ? AND post_id = ?', req.user.id, Number(req.params.id));
+  res.json({ reposts: get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', Number(req.params.id)).n, reposted: false });
+});
+app.get('/api/users/:id/reposts', auth, (req, res) => {
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id));
+  if (!u || (u.private && u.id !== req.user.id && !follows(req.user.id, u.id) && !isMod(req.user))) return res.json({ posts: [] });
+  const rows = all('SELECT p.* FROM reposts r JOIN posts p ON p.id = r.post_id WHERE r.user_id = ? ORDER BY r.created_at DESC LIMIT 200', u.id);
+  res.json({ posts: rows.filter((p) => canSee(req.user, p) && !isLocked(req.user, p)).map((p) => postOut(req.user, p)) });
 });
 app.delete('/api/comments/:id', auth, (req, res) => {
   const c = get('SELECT c.*, p.user_id AS post_owner FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.id = ?', Number(req.params.id));
@@ -1131,7 +1208,7 @@ app.post('/api/views', auth, (req, res) => {
 // ---------- statistics (only for people who allowed statistics cookies) ----------
 app.post('/api/stats', (req, res) => {
   const b = req.body || {};
-  if (!b.consent) return res.json({ ok: true });
+  if (!b.consent || (req.user && !req.user.consent_analytics)) return res.json({ ok: true });
   if (limited('stats:' + req.ip, 300, 3600e3)) return res.json({ ok: true });
   const page = String(b.page || '/').replace(/^\/(u|p|messages|albums)\/[^/?]+.*/, '/$1/…').replace(/\?.*$/, '').slice(0, 40);
   const ua = String(req.get('user-agent') || '');
@@ -1139,8 +1216,9 @@ app.post('/api/stats', (req, res) => {
   const day = new Date().toISOString().slice(0, 10);
   // A visitor id that changes every day and can't be traced back to a person.
   const visitor = sha(SECRET + day + (req.user ? 'u' + req.user.id : 'v' + clean(b.vid, 40) + req.ip)).slice(0, 16);
-  run('INSERT INTO stats_views (day, visitor, page, device, country, lang, ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    day, visitor, page, device, req.user?.country || null, LANGS.includes(b.lang) ? b.lang : null, Math.max(0, Math.min(3600e3, Number(b.ms) || 0)), now());
+  const geo = clean(req.get('x-geo-country'), 2).toLowerCase();
+  run('INSERT INTO stats_views (day, visitor, page, device, country, region, lang, ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    day, visitor, page, device, COUNTRY_CODES.has(geo) ? geo : req.user?.country || null, clean(req.get('x-geo-region'), 60) || null, LANGS.includes(b.lang) ? b.lang : null, Math.max(0, Math.min(3600e3, Number(b.ms) || 0)), now());
   res.json({ ok: true });
 });
 
@@ -1479,7 +1557,22 @@ admin.get('/stats', ownerOnly, (req, res) => {
   const countries = all('SELECT country k, COUNT(DISTINCT visitor) n FROM stats_views WHERE day >= ? AND country IS NOT NULL GROUP BY country ORDER BY n DESC LIMIT 10', from);
   const langs = all('SELECT lang k, COUNT(DISTINCT visitor) n FROM stats_views WHERE day >= ? AND lang IS NOT NULL GROUP BY lang ORDER BY n DESC LIMIT 10', from);
   const consenting = get('SELECT COUNT(*) n FROM users WHERE consent_analytics = 1').n, total = get('SELECT COUNT(*) n FROM users').n;
-  res.json({ days, from, perDay, pages, devices, countries, langs, consent: { yes: consenting, total } });
+  const regions = all("SELECT country || ' · ' || region k, COUNT(DISTINCT visitor) n FROM stats_views WHERE day >= ? AND region IS NOT NULL AND region != '' GROUP BY country, region ORDER BY n DESC LIMIT 10", from);
+  // Interests: only from people who allowed statistics, and only as totals – never per person.
+  const since = now() - days * DAY, tagCount = new Map(), likedCountries = new Map();
+  for (const r of all(`SELECT p.caption, p.country FROM (
+      SELECT post_id FROM likes WHERE created_at > ? AND user_id IN (SELECT id FROM users WHERE consent_analytics = 1 AND is_ai = 0)
+      UNION ALL SELECT post_id FROM saves WHERE created_at > ? AND user_id IN (SELECT id FROM users WHERE consent_analytics = 1 AND is_ai = 0)
+      UNION ALL SELECT post_id FROM reposts WHERE created_at > ? AND user_id IN (SELECT id FROM users WHERE consent_analytics = 1 AND is_ai = 0)
+    ) x JOIN posts p ON p.id = x.post_id LIMIT 20000`, since, since, since)) {
+    for (const t of algo.tagsOf(r.caption)) tagCount.set(t, (tagCount.get(t) || 0) + 1);
+    if (r.country) likedCountries.set(r.country, (likedCountries.get(r.country) || 0) + 1);
+  }
+  const top = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, n]) => ({ k, n }));
+  const engagement = { likes: get('SELECT COUNT(*) n FROM likes WHERE created_at > ?', since).n, comments: get('SELECT COUNT(*) n FROM comments WHERE created_at > ?', since).n,
+    reposts: get('SELECT COUNT(*) n FROM reposts WHERE created_at > ?', since).n, commentLikes: get('SELECT COUNT(*) n FROM comment_likes WHERE created_at > ?', since).n,
+    watchedSpins: get('SELECT COUNT(*) n FROM views WHERE created_at > ? AND completed = 1', since).n };
+  res.json({ days, from, perDay, pages, devices, countries, regions, langs, interests: top(tagCount), likedCountries: top(likedCountries), engagement, consent: { yes: consenting, total } });
 });
 app.use('/api/admin', admin);
 

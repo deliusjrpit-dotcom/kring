@@ -458,3 +458,29 @@ iframe.spotify{width:100%;border:0;border-radius:12px;display:block}
 @keyframes kb3 { from { transform: scale(1.12) translate(2%, 1%); } to { transform: scale(1.02) translate(-1%, -1%); } }
 .recap-title { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: #fff; font-size: 26px; text-align: center; padding: 20px; z-index: 0; }
 .recap-title svg { width: 64px; height: 64px; }
+
+/* ---------- feed tabs, reposts, comment threads, interests ---------- */
+.feed-tabs { display: flex; gap: 6px; padding: 8px 16px 2px; }
+.feed-tabs button { flex: 1; border: 0; background: var(--bg2, rgba(127,127,127,.1)); color: var(--ink); font: inherit; font-weight: 700; padding: 9px 0; border-radius: 999px; cursor: pointer; }
+.feed-tabs button.on { background: var(--ink); color: var(--bg); }
+.repost-by { display: flex; align-items: center; gap: 6px; padding: 10px 14px 0; font-size: 13px; color: var(--muted, #888); font-weight: 600; }
+.repost-by svg { width: 15px; height: 15px; }
+.repost-by a { color: inherit; }
+.ib.repost { width: auto; gap: 3px; padding: 0 8px; }
+.ib.repost .n { font-size: 13px; font-weight: 700; }
+.repost.on, .repost.on svg { color: #16a34a; }
+.rail .repost span { font-size: 12px; }
+.cmt .t { min-width: 0; }
+.cmt.reply { padding-left: 58px; }
+.cmt-acts { display: flex; gap: 14px; margin-top: 4px; }
+.cmt-acts button { border: 0; background: none; padding: 0; color: var(--muted, #888); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.clike { flex-direction: column; gap: 0; height: auto; padding-top: 4px; }
+.clike svg { width: 16px; height: 16px; }
+.clike span { font-size: 11px; color: var(--muted, #888); min-height: 13px; }
+.clike.on svg { color: var(--danger, #ef4444); }
+.reply-to { display: flex; align-items: center; justify-content: space-between; padding: 6px 14px; font-size: 13px; background: var(--bg2, rgba(127,127,127,.1)); border-radius: 10px; margin: 4px 0; }
+.reply-to button { border: 0; background: none; color: inherit; cursor: pointer; }
+.reply-to svg { width: 16px; height: 16px; }
+.chip.tiny { font-size: 10px; padding: 1px 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+#iv h4 { margin: 16px 0 8px; }

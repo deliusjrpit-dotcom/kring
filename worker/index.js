@@ -41,7 +41,11 @@ export default {
     }
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ad/')) {
       if (url.protocol === 'http:' && !/^(localhost|127\.)/.test(url.hostname)) return Response.redirect(url.href.replace('http:', 'https:'), 301);
-      return withSecurity(await mainObject(env).fetch(request));
+      // Rough location (country + region) from Cloudflare, only used for statistics when the visitor allowed them.
+      const fwd = new Request(request);
+      fwd.headers.set('x-geo-country', String(request.cf?.country || '').toLowerCase());
+      fwd.headers.set('x-geo-region', String(request.cf?.region || '').slice(0, 60));
+      return withSecurity(await mainObject(env).fetch(fwd));
     }
     return withSecurity(await env.ASSETS.fetch(request));
   },

@@ -38,3 +38,34 @@
     make_recap: 'Recap afspelen',
   });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    repost: 'Repost', x_reposted: '{u} reposted', you_reposted: 'You reposted', reposted_toast: 'Reposted to your followers', unreposted_toast: 'Repost removed',
+    tab_reposts: 'Reposts', no_reposts: 'No reposts yet', no_reposts_me: 'Tap the repost icon under a post to share it with your followers.', err_cannot_repost: 'This post can’t be reposted.',
+    reply: 'Reply', replying_to: 'Replying to @{u}', author: 'Author',
+    n_reply: '{u} replied to your comment: {text}', n_comment_like: '{u} liked your comment.', n_repost: '{u} reposted your post.',
+    interests_title: 'Your interests', interests_sub: 'What the algorithm learned about you',
+    interests_text: 'Kring learns from what you like, save, comment on, repost and watch to the end. This is what it thinks you like right now. It is only used to order your feed and For you page.',
+    interests_tags: 'Topics', interests_countries: 'Countries', interests_people: 'People you interact with most',
+    interests_ads_on: 'You allowed personalised ads, so ads may match these interests.', interests_ads_off: 'Ads are not based on your interests (no permission given).',
+    interests_reset: 'Reset my interests', interests_reset_q: 'The algorithm forgets what it learned so far and starts fresh.', interests_reset_hint: 'Your likes, saves and comments stay; only the algorithm forgets them.',
+    st_regions: 'Regions (rough location)', st_interests: 'Popular topics', st_liked_countries: 'Most liked countries',
+    st_likes: 'Likes', st_comments: 'Comments', st_reposts: 'Reposts', st_commentLikes: 'Comment likes', st_watchedSpins: 'Spins watched to the end',
+    st_note_geo: 'Location is only country and region from the internet connection, never GPS, and only for people who allowed statistics.',
+  });
+  Object.assign(I.nl, {
+    repost: 'Herplaatsen', x_reposted: '{u} heeft dit herplaatst', you_reposted: 'Jij hebt dit herplaatst', reposted_toast: 'Herplaatst voor je volgers', unreposted_toast: 'Herplaatsing weggehaald',
+    tab_reposts: 'Herplaatsingen', no_reposts: 'Nog geen herplaatsingen', no_reposts_me: 'Tik op het herplaats-icoon onder een post om hem met je volgers te delen.', err_cannot_repost: 'Deze post kan niet herplaatst worden.',
+    reply: 'Reageren', replying_to: 'Reageren op @{u}', author: 'Maker',
+    n_reply: '{u} reageerde op je reactie: {text}', n_comment_like: '{u} vindt je reactie leuk.', n_repost: '{u} heeft je post herplaatst.',
+    interests_title: 'Jouw interesses', interests_sub: 'Wat het algoritme over je heeft geleerd',
+    interests_text: 'Kring leert van wat je liket, bewaart, waarop je reageert, herplaatst en helemaal bekijkt. Dit denkt het algoritme nu dat je leuk vindt. Het wordt alleen gebruikt om je feed en Voor jou-pagina te ordenen.',
+    interests_tags: 'Onderwerpen', interests_countries: 'Landen', interests_people: 'Mensen met wie je het meest contact hebt',
+    interests_ads_on: 'Je hebt persoonlijke advertenties toegestaan, dus advertenties kunnen bij deze interesses passen.', interests_ads_off: 'Advertenties zijn niet gebaseerd op je interesses (geen toestemming).',
+    interests_reset: 'Mijn interesses resetten', interests_reset_q: 'Het algoritme vergeet wat het tot nu toe geleerd heeft en begint opnieuw.', interests_reset_hint: 'Je likes, bewaarde posts en reacties blijven gewoon staan; alleen het algoritme vergeet ze.',
+    st_regions: 'Regio’s (globale locatie)', st_interests: 'Populaire onderwerpen', st_liked_countries: 'Meest gelikete landen',
+    st_likes: 'Likes', st_comments: 'Reacties', st_reposts: 'Herplaatsingen', st_commentLikes: 'Likes op reacties', st_watchedSpins: 'Spins helemaal bekeken',
+    st_note_geo: 'Locatie is alleen land en regio op basis van de internetverbinding, nooit gps, en alleen van mensen die statistieken hebben toegestaan.',
+  });
+})();

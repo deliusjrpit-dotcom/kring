@@ -16,13 +16,15 @@ const tagsOf = (caption) => [...new Set((String(caption || '').toLowerCase().mat
 function profile(userId) {
   const c = cache.get(userId);
   if (c && Date.now() - c.at < 5 * 60e3) return c.profile;
-  const since = Date.now() - 60 * 24 * HOUR;
+  const reset = get('SELECT interests_reset FROM users WHERE id = ?', userId)?.interests_reset || 0;
+  const since = Math.max(Date.now() - 60 * 24 * HOUR, reset);
   const close = new Map();
   const add = (id, w) => { if (id && id !== userId) close.set(id, (close.get(id) || 0) + w); };
   for (const r of all('SELECT p.user_id id, COUNT(*) n FROM likes l JOIN posts p ON p.id = l.post_id WHERE l.user_id = ? AND l.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, r.n * 1);
   for (const r of all('SELECT p.user_id id, COUNT(*) n FROM comments c JOIN posts p ON p.id = c.post_id WHERE c.user_id = ? AND c.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, r.n * 3);
   for (const r of all('SELECT to_id id, COUNT(*) n FROM messages WHERE from_id = ? AND created_at > ? GROUP BY to_id', userId, since)) add(r.id, Math.min(r.n, 20) * 2);
   for (const r of all('SELECT p.user_id id, SUM(v.completed) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, (r.n || 0) * 1.5);
+  for (const r of all('SELECT p.user_id id, COUNT(*) n FROM reposts r JOIN posts p ON p.id = r.post_id WHERE r.user_id = ? AND r.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, r.n * 3);
   for (const r of all("SELECT followee_id id FROM follows WHERE follower_id = ? AND status = 'accepted'", userId)) add(r.id, 4);
   // mutual follows are extra close
   for (const r of all("SELECT a.followee_id id FROM follows a JOIN follows b ON b.follower_id = a.followee_id AND b.followee_id = a.follower_id WHERE a.follower_id = ? AND a.status = 'accepted' AND b.status = 'accepted'", userId)) add(r.id, 4);
@@ -33,7 +35,8 @@ function profile(userId) {
       UNION ALL SELECT post_id, 2.0 FROM saves WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 1.5 FROM comments WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 1.2 FROM views WHERE user_id = ? AND completed = 1 AND created_at > ?
-    ) x JOIN posts p ON p.id = x.post_id`, userId, since, userId, since, userId, since, userId, since);
+      UNION ALL SELECT post_id, 2.5 FROM reposts WHERE user_id = ? AND created_at > ?
+    ) x JOIN posts p ON p.id = x.post_id`, userId, since, userId, since, userId, since, userId, since, userId, since);
   for (const r of liked) {
     if (r.country) countries.set(r.country, (countries.get(r.country) || 0) + r.w);
     for (const t of tagsOf(r.caption)) tags.set(t, (tags.get(t) || 0) + r.w);
@@ -41,7 +44,8 @@ function profile(userId) {
   const me = get('SELECT country FROM users WHERE id = ?', userId);
   if (me?.country) countries.set(me.country, (countries.get(me.country) || 0) + 1);
   const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, v / max); return m; };
-  const p = { close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
+  const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags) };
+  const p = { raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
   cache.set(userId, { at: Date.now(), profile: p });
   return p;
 }
@@ -51,11 +55,12 @@ function quality(p) {
   const likes = get('SELECT COUNT(*) n FROM likes WHERE post_id = ?', p.id).n;
   const comments = get('SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = ?', p.id, 'visible').n;
   const saves = get('SELECT COUNT(*) n FROM saves WHERE post_id = ?', p.id).n;
+  const reposts = get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n;
   const v = get('SELECT COUNT(*) n, SUM(completed) c FROM views WHERE post_id = ?', p.id);
   const views = Math.max(v.n, likes + comments, 1);
-  const engagement = (likes + comments * 3 + saves * 4) / views; // per view, so small creators get a fair chance
+  const engagement = (likes + comments * 3 + saves * 4 + reposts * 5) / views; // per view, so small creators get a fair chance
   const watch = p.is_video && v.n >= 3 ? (v.c || 0) / v.n : 0.5;
-  return { raw: likes + comments * 3 + saves * 4, score: 0.6 * Math.min(1, engagement) + 0.4 * watch };
+  return { raw: likes + comments * 3 + saves * 4 + reposts * 5, score: 0.6 * Math.min(1, engagement) + 0.4 * watch };
 }
 
 function score(userId, prof, p, { followingFeed = false } = {}) {
@@ -85,4 +90,13 @@ function rank(userId, posts, opts = {}) {
   return out.concat(hold).map((x) => x.p);
 }
 
-export { rank, forget, tagsOf };
+// What the algorithm thinks you like – shown to the user ("Your interests"), so the feed is never a black box.
+function interests(userId) {
+  forget(userId);
+  const p = profile(userId);
+  const top = (m, n) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+  return { tags: top(p.raw.tags, 15).map(([k, v]) => ({ tag: k, score: Math.round(v * 10) / 10 })),
+    countries: top(p.raw.countries, 10).map(([k, v]) => ({ code: k, score: Math.round(v * 10) / 10 })),
+    people: top(p.raw.close, 8).map(([id, v]) => ({ id, score: Math.round(v * 10) / 10 })) };
+}
+export { rank, forget, tagsOf, interests };
