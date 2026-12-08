@@ -290,6 +290,34 @@ CREATE TABLE IF NOT EXISTS reposts (
 );
 CREATE INDEX IF NOT EXISTS reposts_post ON reposts(post_id);
 CREATE INDEX IF NOT EXISTS reposts_user ON reposts(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS duos (
+  id INTEGER PRIMARY KEY,
+  handle TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  bio TEXT NOT NULL DEFAULT '',
+  user_a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS highlights (
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS highlight_items (
+  highlight_id INTEGER NOT NULL REFERENCES highlights(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  PRIMARY KEY (highlight_id, post_id)
+);
+CREATE TABLE IF NOT EXISTS story_views (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  screenshot INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (post_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS post_tags (
   post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -321,7 +349,7 @@ export function bindDb(state) {
   storage = state.storage; sql = state.storage.sql;
   for (const stmt of SCHEMA.replace(/--[^\n]*/g, '').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) sql.exec(stmt);
   // Columns added after the first launch.
-  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT', 'ALTER TABLE posts ADD COLUMN stickers TEXT', "ALTER TABLE users ADD COLUMN allow_tags TEXT NOT NULL DEFAULT 'everyone'", 'ALTER TABLE verify_requests ADD COLUMN video TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc TEXT', 'ALTER TABLE verify_requests ADD COLUMN ai_check TEXT', 'ALTER TABLE verify_requests ADD COLUMN decided_by_ai INTEGER NOT NULL DEFAULT 0']) { try { sql.exec(m); } catch { /* already there */ } }
+  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT', 'ALTER TABLE posts ADD COLUMN stickers TEXT', "ALTER TABLE users ADD COLUMN allow_tags TEXT NOT NULL DEFAULT 'everyone'", 'ALTER TABLE verify_requests ADD COLUMN video TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc TEXT', 'ALTER TABLE verify_requests ADD COLUMN ai_check TEXT', 'ALTER TABLE posts ADD COLUMN duo_id INTEGER', 'ALTER TABLE posts ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN status TEXT', 'ALTER TABLE users ADD COLUMN totp_secret TEXT', 'ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE sessions ADD COLUMN ua TEXT', 'ALTER TABLE verify_requests ADD COLUMN decided_by_ai INTEGER NOT NULL DEFAULT 0']) { try { sql.exec(m); } catch { /* already there */ } }
   try { sql.exec('PRAGMA foreign_keys = ON'); } catch { /* not allowed: DO enforces them already */ }
 }
 export const get = (q, ...a) => sql.exec(q, ...fix(a)).toArray()[0];

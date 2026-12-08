@@ -52,6 +52,8 @@ const hasPlus = (u) => !!(u && u.plus_until && u.plus_until > now());
 const parseMusic = (j) => {
   let m; try { m = j ? JSON.parse(j) : null; } catch { return null; }
   if (m && m.type === 'sound') { const s = get('SELECT file FROM sounds WHERE id = ?', Number(m.id)); if (!s) return null; m.url = mediaUrl(s.file); }
+  if (m && m.type === 'deezer') m.url = '/api/music/preview/' + m.id;
+  else if (m && m.preview) m.url = '/api/music/preview/' + m.preview;
   return m;
 };
 
@@ -79,9 +81,17 @@ function cookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map((s) => s.trim()).find((s) => s.startsWith(name + '='));
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
 }
+const deviceName = (ua) => { ua = String(ua || ''); const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Device';
+  const br = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser'; return `${br} · ${os}`; };
+// ---------- two-step login (TOTP, works with any authenticator app such as Proton Authenticator) ----------
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const b32enc = (buf) => { let bits = '', out = ''; for (const b of buf) bits += b.toString(2).padStart(8, '0'); for (let i = 0; i + 5 <= bits.length; i += 5) out += B32[parseInt(bits.slice(i, i + 5), 2)]; return out; };
+const b32dec = (s) => { let bits = ''; for (const c of s.replace(/=+$/, '')) { const v = B32.indexOf(c); if (v < 0) continue; bits += v.toString(2).padStart(5, '0'); } const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); };
+function totpAt(secret, step) { const msg = Buffer.alloc(8); msg.writeUInt32BE(Math.floor(step / 0x100000000), 0); msg.writeUInt32BE(step >>> 0, 4); const h = crypto.createHmac('sha1', b32dec(secret)).update(msg).digest(); const o = h[h.length - 1] & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0'); }
+function totpOk(secret, code) { code = String(code || '').replace(/\s/g, ''); if (!/^\d{6}$/.test(code)) return false; const st = Math.floor(now() / 30000); return [-1, 0, 1].some((d) => totpAt(secret, st + d) === code); }
 function setSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
-  run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', sha(token), userId, now(), now() + 60 * DAY);
+  run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?)', sha(token), userId, now(), now() + 60 * DAY, deviceName(req.get('user-agent')));
   const secure = req.secure ? '; Secure' : '';
   res.set('Set-Cookie', `kring_sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 86400}${secure}`);
 }
@@ -128,7 +138,8 @@ function canSee(viewer, p, author, { modBypass = false } = {}) {
   author = author || get('SELECT id, private, banned_until FROM users WHERE id = ?', p.user_id);
   if (!author || isBanned(author)) return false;
   if (blockedEither(viewer.id, p.user_id)) return false;
-  if (p.kind === 'moment' && now() - p.created_at > DAY) return false;
+  if (p.kind === 'moment' && now() - p.created_at > DAY && !get('SELECT 1 x FROM highlight_items WHERE post_id = ?', p.id)) return false;
+  if (p.view_once) { const v = get('SELECT at FROM story_views WHERE post_id = ? AND user_id = ?', p.id, viewer.id); if (v && now() - v.at > 120e3) return false; }
   switch (p.audience) {
     case 'album': return !!get('SELECT 1 x FROM album_members WHERE album_id = ? AND user_id = ?', p.album_id, viewer.id);
     case 'circle': return !!get('SELECT 1 x FROM circle_members WHERE circle_id = ? AND user_id = ?', p.circle_id, viewer.id);
@@ -158,7 +169,9 @@ function postOut(viewer, p, author) {
     saved: !!get('SELECT 1 x FROM saves WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
     comments: get("SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = 'visible'", p.id).n,
     reposts: get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n,
-    stickers: locked ? [] : stickersOut(viewer, p),
+    stickers: locked ? [] : stickersOut(viewer, p), viewOnce: !!p.view_once,
+    duo: p.duo_id ? duoOut(get('SELECT * FROM duos WHERE id = ?', p.duo_id)) : null,
+    views: p.kind === 'moment' && p.user_id === viewer.id ? get('SELECT COUNT(*) n FROM story_views WHERE post_id = ?', p.id).n : undefined,
     tags: locked ? [] : all('SELECT u.* FROM post_tags t JOIN users u ON u.id = t.user_id WHERE t.post_id = ? ORDER BY t.created_at LIMIT 20', p.id).filter((u) => !blockedEither(viewer.id, u.id)).map(userOut),
     reposted: !!get('SELECT 1 x FROM reposts WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
     repostFriends: all(`SELECT u.* FROM reposts r JOIN users u ON u.id = r.user_id WHERE r.post_id = ? AND (r.user_id = ? OR r.user_id IN (SELECT followee_id FROM follows WHERE follower_id = ? AND status = 'accepted')) ORDER BY r.created_at DESC LIMIT 3`, p.id, viewer.id, viewer.id).map(userOut),
@@ -325,8 +338,13 @@ app.post('/api/login', async (req, res) => {
   if (fails.length >= 8) return fail(res, 429, 'too_many');
   const u = get('SELECT * FROM users WHERE username = ? OR email = ?', id.replace(/^@/, ''), id);
   if (!u || typeof b.password !== 'string' || !(await bcrypt.compare(b.password, u.pass_hash))) { fails.push(t); buckets.set(key, fails); return fail(res, 401, 'wrong_login'); }
+  if (u.totp_on) {
+    if (!b.code) return fail(res, 401, 'needs_2fa');
+    if (!totpOk(u.totp_secret, b.code)) { fails.push(t); buckets.set(key, fails); return fail(res, 401, 'wrong_2fa'); }
+  }
   buckets.delete(key);
   setSession(req, res, u.id);
+  notify(u.id, null, 'new_login', null, deviceName(req.get('user-agent')));
   res.json({ ok: true });
 });
 app.post('/api/logout', (req, res) => { clearSession(req, res); res.json({ ok: true }); });
@@ -347,7 +365,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -373,7 +391,7 @@ app.patch('/api/me', auth, async (req, res) => {
   const country = b.country !== undefined ? (COUNTRY_CODES.has(String(b.country).toLowerCase()) ? String(b.country).toLowerCase() : null) : u.country;
   const chrono = b.chronoFeed !== undefined ? (b.chronoFeed ? 1 : 0) : u.chrono_feed;
   let song = u.song;
-  if (b.song !== undefined) song = b.song ? JSON.stringify(cleanMusic(b.song)) : null;
+  if (b.song !== undefined) song = b.song ? JSON.stringify(await withPreview(cleanMusic(b.song))) : null;
   if (b.song && !cleanMusic(b.song)) return fail(res, 400, 'bad_music');
   let recoveryEmail = u.recovery_email, phone = u.phone;
   if (b.recoveryEmail !== undefined || b.phone !== undefined) {
@@ -540,7 +558,7 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
   const capCheck = caption || st.words ? await guard.checkText([caption, st.words].filter(Boolean).join('\n')) : { verdict: 'ok' };
   if (capCheck.verdict === 'block') return fail(res, 400, 'text_not_allowed');
   let music = null;
-  try { music = b.music ? cleanMusic(JSON.parse(b.music)) : null; } catch { music = null; }
+  try { music = b.music ? await withPreview(cleanMusic(JSON.parse(b.music))) : null; } catch { music = null; }
   if (music && music.type === 'sound') music.keep = b.keepOriginal === '1';
   const aiGenerated = b.aiGenerated === '1' || req.user.is_ai ? 1 : 0;
 
@@ -567,6 +585,9 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
     music ? JSON.stringify(music) : null, aiGenerated, out.media, out.thumb || null, out.width, out.height, out.duration || null, st.list.length ? JSON.stringify(st.list) : null, now());
   const postId = Number(r.lastInsertRowid);
   tagUsers({ id: postId }, req.user, [...tagged, ...st.mentions]);
+  if (kind === 'moment' && b.viewOnce === '1') run('UPDATE posts SET view_once = 1 WHERE id = ?', postId);
+  const duo = b.duoId ? get("SELECT * FROM duos WHERE id = ? AND status = 'active' AND (user_a = ? OR user_b = ?)", Number(b.duoId), req.user.id, req.user.id) : null;
+  if (duo && kind !== 'moment') { run('UPDATE posts SET duo_id = ? WHERE id = ?', duo.id, postId); const other = duo.user_a === req.user.id ? duo.user_b : duo.user_a; notify(other, req.user.id, 'duo_post', postId, duo.name); }
   const img = await guard.checkImages(out.frames);
   await applyGuardian(postId, [img, capCheck]);
   res.json({ post: postOut(req.user, get('SELECT * FROM posts WHERE id = ?', postId), req.user) });
@@ -813,6 +834,121 @@ app.get('/api/users/:id/tagged', auth, (req, res) => {
 });
 // Remove yourself from a post you were tagged in.
 app.delete('/api/posts/:id/tag', auth, (req, res) => { run('DELETE FROM post_tags WHERE post_id = ? AND user_id = ?', Number(req.params.id), req.user.id); res.json({ ok: true }); });
+// ---------- story views, view-once and screenshots ----------
+app.post('/api/posts/:id/seen', auth, (req, res) => {
+  const p = get('SELECT * FROM posts WHERE id = ?', Number(req.params.id));
+  if (!p || p.user_id === req.user.id || !canSee(req.user, p)) return res.json({ ok: true });
+  run('INSERT OR IGNORE INTO story_views (post_id, user_id, at) VALUES (?, ?, ?)', p.id, req.user.id, now());
+  res.json({ ok: true });
+});
+app.get('/api/posts/:id/viewers', auth, (req, res) => {
+  const p = get('SELECT * FROM posts WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id);
+  if (!p) return fail(res, 404, 'not_found');
+  res.json({ viewers: all('SELECT u.*, v.at, v.screenshot FROM story_views v JOIN users u ON u.id = v.user_id WHERE v.post_id = ? ORDER BY v.at DESC LIMIT 500', p.id).map((u) => ({ ...userOut(u), at: u.at, screenshot: !!u.screenshot })) });
+});
+// Screenshot alerts: only possible where the device tells us (computer keyboards); phones don't tell websites.
+app.post('/api/posts/:id/screenshot', auth, (req, res) => {
+  const p = get('SELECT * FROM posts WHERE id = ?', Number(req.params.id));
+  if (!p || p.user_id === req.user.id) return res.json({ ok: true });
+  if (limited('shot:' + req.user.id + ':' + p.id, 1, DAY)) return res.json({ ok: true });
+  run('INSERT INTO story_views (post_id, user_id, at, screenshot) VALUES (?, ?, ?, 1) ON CONFLICT(post_id, user_id) DO UPDATE SET screenshot = 1', p.id, req.user.id, now());
+  notify(p.user_id, req.user.id, 'screenshot', p.id);
+  res.json({ ok: true });
+});
+// ---------- highlights (saved stories on your profile) ----------
+const hlOut = (h) => { const c = get('SELECT p.* FROM highlight_items i JOIN posts p ON p.id = i.post_id WHERE i.highlight_id = ? ORDER BY p.created_at DESC LIMIT 1', h.id); return { id: h.id, title: h.title, cover: c ? mediaUrl(c.is_video ? c.thumb : c.media) : null, count: get('SELECT COUNT(*) n FROM highlight_items WHERE highlight_id = ?', h.id).n }; };
+app.get('/api/users/:id/highlights', auth, (req, res) => {
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id));
+  if (!u || (u.private && u.id !== req.user.id && !follows(req.user.id, u.id)) || blockedEither(req.user.id, u.id)) return res.json({ highlights: [] });
+  res.json({ highlights: all('SELECT * FROM highlights WHERE user_id = ? ORDER BY created_at DESC', u.id).map(hlOut).filter((h) => h.count) });
+});
+app.get('/api/highlights/:id', auth, (req, res) => {
+  const h = get('SELECT * FROM highlights WHERE id = ?', Number(req.params.id)); if (!h) return fail(res, 404, 'not_found');
+  const owner = get('SELECT * FROM users WHERE id = ?', h.user_id);
+  const items = all('SELECT p.* FROM highlight_items i JOIN posts p ON p.id = i.post_id WHERE i.highlight_id = ? ORDER BY p.created_at ASC', h.id).filter((p) => canSee(req.user, p, owner) && !p.view_once);
+  res.json({ highlight: { id: h.id, title: h.title, mine: h.user_id === req.user.id }, user: userOut(owner), items: items.map((p) => postOut(req.user, p, owner)) });
+});
+app.get('/api/me/story-archive', auth, (req, res) => {
+  res.json({ posts: all("SELECT * FROM posts WHERE user_id = ? AND kind = 'moment' AND status = 'ready' ORDER BY created_at DESC LIMIT 300", req.user.id).map((p) => postOut(req.user, p, req.user)) });
+});
+app.post('/api/highlights', auth, (req, res) => {
+  const title = clean(req.body?.title, 30); const ids = (Array.isArray(req.body?.postIds) ? req.body.postIds : []).map(Number).slice(0, 100);
+  if (!title || !ids.length) return fail(res, 400, 'bad_request');
+  if (get('SELECT COUNT(*) n FROM highlights WHERE user_id = ?', req.user.id).n >= 50) return fail(res, 400, 'too_many');
+  const id = tx(() => { const hid = run('INSERT INTO highlights (user_id, title, created_at) VALUES (?, ?, ?)', req.user.id, title, now()).lastInsertRowid;
+    for (const pid of ids) if (get("SELECT 1 x FROM posts WHERE id = ? AND user_id = ? AND kind = 'moment'", pid, req.user.id)) run('INSERT OR IGNORE INTO highlight_items (highlight_id, post_id) VALUES (?, ?)', hid, pid); return hid; });
+  res.json({ id });
+});
+app.delete('/api/highlights/:id', auth, (req, res) => { run('DELETE FROM highlights WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id); res.json({ ok: true }); });
+app.delete('/api/highlights/:id/items/:pid', auth, (req, res) => {
+  if (get('SELECT 1 x FROM highlights WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id)) run('DELETE FROM highlight_items WHERE highlight_id = ? AND post_id = ?', Number(req.params.id), Number(req.params.pid));
+  res.json({ ok: true });
+});
+// ---------- status (24 hours): a line of text, an emoji, a song and/or a small photo ----------
+const statusOut = (u) => { try { const s = JSON.parse(u.status || 'null'); if (!s || s.until < now()) return null; return { text: s.text, emoji: s.emoji, music: s.music ? parseMusic(JSON.stringify(s.music)) : null, photo: s.photo ? mediaUrl(s.photo) : null, until: s.until }; } catch { return null; } };
+app.post('/api/me/status', auth, upload({ maxMb: 8, accept: /^image\/jpeg$/ }), async (req, res) => {
+  const b = req.body || {};
+  const text = clean(b.text, 60), emoji = clean(b.emoji, 8);
+  let music = null; try { music = b.music ? await withPreview(cleanMusic(JSON.parse(b.music))) : null; } catch {}
+  if (text) { const c = await guard.checkText(text); if (c.verdict === 'block') return fail(res, 400, 'text_not_allowed'); }
+  let photo = null;
+  if (req.file) { const j = cleanJpeg(await req.file.arrayBuffer()); const c = await guard.checkImages([j.bytes.length < 1.5e6 ? j.bytes : j.bytes.slice(0, 0)].filter((x) => x.length)); if (c.verdict === 'block') return fail(res, 400, 'image_not_allowed'); photo = await media.store(ENV, j.bytes, 'jpg'); }
+  const old = statusOut(req.user); try { const o = JSON.parse(req.user.status || 'null'); if (o?.photo) removeFiles(o.photo); } catch {}
+  if (!text && !emoji && !music && !photo) { run('UPDATE users SET status = NULL WHERE id = ?', req.user.id); return res.json({ status: null }); }
+  run('UPDATE users SET status = ? WHERE id = ?', JSON.stringify({ text, emoji, music, photo, until: now() + DAY }), req.user.id);
+  res.json({ status: statusOut(get('SELECT * FROM users WHERE id = ?', req.user.id)) });
+});
+// ---------- duo profiles: a shared profile for two friends (both must accept) ----------
+const duoOut = (d) => { if (!d) return null; const a = get('SELECT * FROM users WHERE id = ?', d.user_a), b = get('SELECT * FROM users WHERE id = ?', d.user_b); return { id: d.id, handle: d.handle, name: d.name, bio: d.bio, status: d.status, members: [userOut(a), userOut(b)] }; };
+app.get('/api/me/duos', auth, (req, res) => res.json({ duos: all('SELECT * FROM duos WHERE user_a = ? OR user_b = ? ORDER BY created_at DESC', req.user.id, req.user.id).map((d) => ({ ...duoOut(d), invitedMe: d.user_b === req.user.id && d.status === 'pending' })) }));
+app.post('/api/duos', auth, async (req, res) => {
+  const b = req.body || {};
+  const partner = get('SELECT * FROM users WHERE username = ?', clean(b.partner, 30).replace(/^@/, '').toLowerCase());
+  const handle = clean(b.handle, 30).toLowerCase(), name = clean(b.name, 50);
+  if (!partner || partner.id === req.user.id || blockedEither(req.user.id, partner.id) || partner.is_ai) return fail(res, 400, 'duo_partner');
+  if (!/^[a-z0-9._]{3,30}$/.test(handle)) return fail(res, 400, 'bad_username');
+  if (get('SELECT 1 x FROM duos WHERE handle = ?', handle) || get('SELECT 1 x FROM users WHERE username = ?', handle)) return fail(res, 409, 'username_taken');
+  if (get('SELECT COUNT(*) n FROM duos WHERE user_a = ? OR user_b = ?', req.user.id, req.user.id).n >= 5) return fail(res, 400, 'too_many');
+  const c = await guard.checkText(`${handle.replace(/[._]+/g, ' ')}. ${name}`); if (c.verdict !== 'ok') return fail(res, 400, 'name_not_allowed');
+  const id = run('INSERT INTO duos (handle, name, user_a, user_b, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', handle, name || handle, req.user.id, partner.id, 'pending', now()).lastInsertRowid;
+  notify(partner.id, req.user.id, 'duo_invite', null, name || handle);
+  res.json({ id });
+});
+app.post('/api/duos/:id/:action', auth, (req, res) => {
+  const d = get('SELECT * FROM duos WHERE id = ?', Number(req.params.id));
+  if (!d || (d.user_a !== req.user.id && d.user_b !== req.user.id)) return fail(res, 404, 'not_found');
+  if (req.params.action === 'accept' && d.user_b === req.user.id && d.status === 'pending') { run("UPDATE duos SET status = 'active' WHERE id = ?", d.id); notify(d.user_a, req.user.id, 'duo_accepted', null, d.name); }
+  else if (req.params.action === 'bio' && d.status === 'active') run('UPDATE duos SET bio = ? WHERE id = ?', clean(req.body?.bio, 160), d.id);
+  else { run('UPDATE posts SET duo_id = NULL WHERE duo_id = ?', d.id); run('DELETE FROM duos WHERE id = ?', d.id); }
+  res.json({ ok: true });
+});
+app.get('/api/duos/:handle', auth, (req, res) => {
+  const d = get("SELECT * FROM duos WHERE handle = ? AND status = 'active'", String(req.params.handle).toLowerCase());
+  if (!d || blockedEither(req.user.id, d.user_a) || blockedEither(req.user.id, d.user_b)) return fail(res, 404, 'not_found');
+  const posts = all('SELECT * FROM posts WHERE duo_id = ? ORDER BY created_at DESC LIMIT 200', d.id).filter((p) => canSee(req.user, p));
+  res.json({ duo: duoOut(d), posts: posts.map((p) => postOut(req.user, p)), mine: d.user_a === req.user.id || d.user_b === req.user.id });
+});
+// ---------- security: two-step login and active sessions ----------
+app.post('/api/me/2fa/setup', auth, (req, res) => {
+  const secret = b32enc(crypto.randomBytes(20)); temp.set('totp:' + req.user.id, secret, 15 * 60e3);
+  res.json({ secret, uri: `otpauth://totp/Kring:${encodeURIComponent(req.user.username)}?secret=${secret}&issuer=Kring&digits=6&period=30` });
+});
+app.post('/api/me/2fa/enable', auth, (req, res) => {
+  const secret = temp.get('totp:' + req.user.id);
+  if (!secret || !totpOk(secret, req.body?.code)) return fail(res, 400, 'wrong_2fa');
+  run('UPDATE users SET totp_secret = ?, totp_on = 1 WHERE id = ?', secret, req.user.id); temp.del('totp:' + req.user.id);
+  run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', req.user.id, sha(cookie(req, 'kring_sid') || ''));
+  res.json({ ok: true });
+});
+app.post('/api/me/2fa/disable', auth, async (req, res) => {
+  if (!(await bcrypt.compare(String(req.body?.password || ''), req.user.pass_hash)) || !totpOk(req.user.totp_secret, req.body?.code)) return fail(res, 401, 'wrong_password');
+  run('UPDATE users SET totp_secret = NULL, totp_on = 0 WHERE id = ?', req.user.id); res.json({ ok: true });
+});
+app.get('/api/me/sessions', auth, (req, res) => {
+  const cur = sha(cookie(req, 'kring_sid') || '');
+  res.json({ sessions: all('SELECT token_hash, created_at, ua FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', req.user.id, now()).map((x) => ({ id: x.token_hash.slice(0, 12), device: x.ua || 'Device', createdAt: x.created_at, current: x.token_hash === cur })) });
+});
+app.delete('/api/me/sessions', auth, (req, res) => { run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', req.user.id, sha(cookie(req, 'kring_sid') || '')); res.json({ ok: true }); });
 app.get('/api/tag-search', auth, (req, res) => {
   const q = clean(req.query.q, 30).replace(/^@/, '').replace(/[%_]/g, '').toLowerCase();
   if (!q) return res.json({ users: [] });
@@ -876,7 +1012,8 @@ app.get('/api/users/:username', auth, (req, res) => {
   const canView = me || isMod(req.user) || (!banned && (!u.private || follows(req.user.id, u.id)));
   const rows = canView ? all(`SELECT * FROM posts WHERE user_id = ? AND kind IN ('photo','reel') AND audience != 'album' ${me ? '' : "AND status = 'ready'"} ORDER BY created_at DESC LIMIT 300`, u.id) : [];
   res.json({
-    user: { ...userOut(u), bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), private: !!u.private, banned: banned && (me || isMod(req.user)) ? true : undefined },
+    duos: all("SELECT * FROM duos WHERE (user_a = ? OR user_b = ?) AND status = 'active'", u.id, u.id).map((d) => ({ handle: d.handle, name: d.name })),
+    user: { ...userOut(u), status: statusOut(u), bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), private: !!u.private, banned: banned && (me || isMod(req.user)) ? true : undefined },
     counts: {
       posts: get("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind IN ('photo','reel') AND audience != 'album' AND status = 'ready'", u.id).n,
       followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", u.id).n,
@@ -1326,15 +1463,19 @@ function cleanMusic(m) {
   if (!m || typeof m !== 'object') return null;
   if (m.type === 'spotify' && /^[A-Za-z0-9]{22}$/.test(String(m.id))) {
     const thumb = /^https:\/\/(i\.scdn\.co|image-cdn-[a-z]{2}\.spotifycdn\.com)\/[\w\-/.]+$/.test(String(m.thumb || '')) ? m.thumb : null;
-    return { type: 'spotify', id: m.id, title: clean(m.title, 100) || 'Spotify', artist: clean(m.artist, 100), thumb };
+    return { type: 'spotify', id: m.id, title: clean(m.title, 100) || 'Spotify', artist: clean(m.artist, 100), thumb, preview: /^\d{1,15}$/.test(String(m.preview || '')) ? String(m.preview) : undefined };
   }
   if (m.type === 'soundcloud' && /^https:\/\/(on\.)?soundcloud\.com\/[\w\-/.%]+$/.test(String(m.url || ''))) {
     const thumb = /^https:\/\/i\d?\.sndcdn\.com\/[\w\-/.]+$/.test(String(m.thumb || '')) ? m.thumb : null;
-    return { type: 'soundcloud', url: String(m.url).slice(0, 300), title: clean(m.title, 100) || 'SoundCloud', artist: clean(m.artist, 100), thumb };
+    return { type: 'soundcloud', url: String(m.url).slice(0, 300), title: clean(m.title, 100) || 'SoundCloud', artist: clean(m.artist, 100), thumb, preview: /^\d{1,15}$/.test(String(m.preview || '')) ? String(m.preview) : undefined };
+  }
+  if (m.type === 'deezer' && /^\d{1,15}$/.test(String(m.id))) {
+    const thumb = /^https:\/\/(e-)?cdns?-images\.dzcdn\.net\/[\w\-/.]+$/.test(String(m.thumb || '')) ? m.thumb : null;
+    return { type: 'deezer', id: String(m.id), title: clean(m.title, 100) || 'Deezer', artist: clean(m.artist, 100), thumb };
   }
   if (m.type === 'youtube' && /^[\w-]{11}$/.test(String(m.id))) {
     const thumb = /^https:\/\/i\.ytimg\.com\/[\w\-/.]+$/.test(String(m.thumb || '')) ? m.thumb : null;
-    return { type: 'youtube', id: m.id, title: clean(m.title, 100) || 'YouTube', artist: clean(m.artist, 100), thumb };
+    return { type: 'youtube', id: m.id, title: clean(m.title, 100) || 'YouTube', artist: clean(m.artist, 100), thumb, preview: /^\d{1,15}$/.test(String(m.preview || '')) ? String(m.preview) : undefined };
   }
   if (m.type === 'sound') {
     const s = get('SELECT * FROM sounds WHERE id = ?', Number(m.id));
@@ -1387,6 +1528,33 @@ app.get('/api/music/lookup', auth, async (req, res) => {
     const o = await fetchJson('https://open.spotify.com/oembed?url=' + encodeURIComponent('https://open.spotify.com/track/' + m[1]));
     res.json({ track: cleanMusic({ type: 'spotify', id: m[1], title: o.title, artist: '', thumb: o.thumbnail_url }) });
   } catch { res.json({ track: cleanMusic({ type: 'spotify', id: m[1], title: 'Spotify', artist: '' }) }); }
+});
+// Deezer (made in France): free song search with 30-second previews, no account or link needed.
+const deezerOut = (t) => cleanMusic({ type: 'deezer', id: t.id, title: t.title_short || t.title, artist: t.artist?.name || '', thumb: t.album?.cover_medium || t.album?.cover_small });
+app.get('/api/music/find', auth, async (req, res) => {
+  if (limited('dz:' + req.user.id, 200, 3600e3)) return fail(res, 429, 'too_many');
+  const q = clean(req.query.q, 80);
+  try {
+    const j = await fetchJson(q ? `https://api.deezer.com/search?limit=15&q=${encodeURIComponent(q)}` : 'https://api.deezer.com/chart/0/tracks?limit=15');
+    res.json({ tracks: (j.data || []).map(deezerOut).filter(Boolean), source: 'deezer' });
+  } catch { res.json({ tracks: [], error: true }); }
+});
+const previewCache = new Map();
+async function withPreview(m) {
+  if (!m || m.type === 'sound' || m.type === 'deezer' || m.preview) return m;
+  try {
+    const q = `${m.artist || ''} ${String(m.title || '').replace(/\(.*?\)|\[.*?\]|official (music )?video|lyrics?/gi, '')}`.trim();
+    const j = await fetchJson('https://api.deezer.com/search?limit=1&q=' + encodeURIComponent(q));
+    if (j.data?.[0]?.id) m.preview = String(j.data[0].id);
+  } catch {}
+  return m;
+}
+app.get('/api/music/preview/:id', auth, async (req, res) => {
+  const id = String(req.params.id); if (!/^\d{1,15}$/.test(id)) return res.sendStatus(404);
+  let c = previewCache.get(id);
+  if (!c || c.at < now() - 30 * 60e3) { try { const t = await fetchJson('https://api.deezer.com/track/' + id); c = { url: t.preview, at: now() }; previewCache.set(id, c); } catch { return res.sendStatus(404); } }
+  if (!/^https:\/\/cdn[\w-]*\.dzcdn\.net\//.test(String(c.url || ''))) return res.sendStatus(404);
+  res.redirect(c.url);
 });
 app.get('/api/music/search', auth, async (req, res) => {
   if (!SPOTIFY_ID || !SPOTIFY_SECRET) return res.json({ tracks: [], disabled: true });
@@ -1548,6 +1716,7 @@ function mayLoadMedia(user, name) {
   if (!user) return false;
   if (name.endsWith('.bin')) return false; // encrypted files: only through the owner's data vault
   if (get('SELECT 1 x FROM users WHERE avatar = ? OR banner = ?', name, name)) return true;
+  if (get('SELECT 1 x FROM users WHERE status LIKE ?', '%' + name + '%')) return true;
   if (get('SELECT 1 x FROM ads WHERE media = ? OR thumb = ?', name, name)) return true;
   if (get('SELECT 1 x FROM sounds WHERE file = ?', name)) return true;
   const p = get('SELECT * FROM posts WHERE media = ? OR thumb = ?', name, name);

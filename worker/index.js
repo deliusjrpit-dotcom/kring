@@ -7,7 +7,7 @@ import { MediaStore, NAME_RE, serve } from './media.js';
 export { Kring, MediaStore };
 
 const SECURITY = {
-  'Content-Security-Policy': "default-src 'self'; frame-src https://open.spotify.com https://w.soundcloud.com https://www.youtube-nocookie.com; img-src 'self' data: blob: https://i.scdn.co https://i1.sndcdn.com https://i.ytimg.com https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+  'Content-Security-Policy': "default-src 'self'; frame-src https://open.spotify.com https://w.soundcloud.com https://www.youtube-nocookie.com https://widget.deezer.com; img-src 'self' data: blob: https://i.scdn.co https://i1.sndcdn.com https://i.ytimg.com https://cdn-images.dzcdn.net https://e-cdns-images.dzcdn.net https://image-cdn-ak.spotifycdn.com https://image-cdn-fa.spotifycdn.com; media-src 'self' blob: https://*.dzcdn.net; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'Permissions-Policy': 'geolocation=(self), microphone=(), camera=(self), encrypted-media=(self "https://open.spotify.com"), autoplay=(self "https://open.spotify.com")',

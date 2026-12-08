@@ -192,3 +192,40 @@
     name_on_doc: 'Naam op document', show_proof: 'Filmpje en foto bekijken (eigenaar)', n_verify_review: 'AI Verify heeft je nodig: een vinkje-aanvraag van {u} is niet duidelijk.',
   });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    search: 'Search', music_more: 'Links & Spotify', deezer_note: 'Song search and 30-second previews by Deezer (France). Music starts by itself in stories and posts.',
+    view_once: 'View once', view_once_hint: 'Each person can open this story only one time', view_once_tag: 'View once', viewers: 'Seen by', no_viewers: 'Nobody has seen this yet.', took_screenshot: 'took a screenshot',
+    screenshot_reported: 'The creator gets a notice that you took a screenshot.', n_screenshot: '{u} took a screenshot of your story.',
+    post_as_duo: 'Post on duo profile', post_as_duo_hint: 'Shows on your shared profile too',
+    set_status: 'Set a status', status_title: 'Status', status_sub: 'Text, emoji, song or photo for 24 hours', status_text: 'Your status shows on your profile for 24 hours.', status_ph: 'What are you up to?', status_clear: 'Remove status', status_hint: 'Status photos are checked by AI Guardian.', photo: 'Photo',
+    highlights_title: 'Highlights', highlights_sub: 'Keep your best stories on your profile', your_highlights: 'Your highlights', new_highlight: 'New highlight', highlight_name_ph: 'Name, e.g. Summer', pick_stories: 'Tap the stories you want to add.', no_stories_yet: 'You have no stories yet.', new: 'New',
+    duo_title: 'Duo profiles', duo_sub: 'A shared profile with a friend', duo_text: 'Make a shared profile with a friend. You both keep your own account; the duo profile only starts when your friend accepts.',
+    duo_new: 'New duo profile', duo_partner: 'Your friend’s username', duo_name: 'Name of the duo', duo_handle: 'Duo username', duo_invite: 'Send invite', duo_hint: 'Either of you can end the duo profile at any time.', duo_sent: 'Invite sent!',
+    duo_pending: 'waiting for acceptance', duo_active: 'active', duo_leave: 'End duo', duo_badge: 'Duo', duo_first_post: 'Post something and choose “Post on duo profile”.', accept: 'Accept', decline: 'Decline', err_duo_partner: 'That person can’t be invited.',
+    n_duo_invite: '{u} invited you to a duo profile: {name}.', n_duo_accepted: '{u} accepted your duo profile {name}.', n_duo_post: '{u} posted on your duo profile {name}.',
+    twofa_title: 'Two-step login', twofa_on: 'Two-step login is on', twofa_off_short: 'Off – recommended', twofa_on_text: 'When you log in on a new device you also need a code from your authenticator app.',
+    twofa_text: 'Protect your account with a 6-digit code from an authenticator app (for example Proton Authenticator, Aegis or 2FAS).', twofa_step1: 'Install an authenticator app on your phone.', twofa_step2: 'Tap the button below, or copy the secret key into the app.', twofa_step3: 'Type the 6-digit code from the app to switch it on.',
+    twofa_open_app: 'Open in authenticator app', twofa_secret: 'Secret key', twofa_code: 'Code from your app', twofa_enable: 'Switch on', twofa_disable: 'Switch off', twofa_enabled: 'Two-step login is on. Other devices were logged out.', twofa_needed: 'Enter the code from your authenticator app.',
+    err_needs_2fa: 'Enter the code from your authenticator app.', err_wrong_2fa: 'That code is not right.', copy: 'Copy',
+    sessions_title: 'Logged-in devices', sessions_sub: 'See where you are logged in', this_device: 'this device', logout_others: 'Log out all other devices', n_new_login: 'New login on your account: {d}. Wasn’t you? Change your password.',
+  });
+  Object.assign(I.nl, {
+    search: 'Zoeken', music_more: 'Links & Spotify', deezer_note: 'Nummers zoeken en voorproefjes van 30 seconden via Deezer (Frankrijk). Muziek start vanzelf in stories en posts.',
+    view_once: '1x bekijken', view_once_hint: 'Iedereen kan deze story maar één keer openen', view_once_tag: '1x bekijken', viewers: 'Gezien door', no_viewers: 'Nog niemand heeft dit gezien.', took_screenshot: 'maakte een screenshot',
+    screenshot_reported: 'De maker krijgt een melding dat je een screenshot hebt gemaakt.', n_screenshot: '{u} heeft een screenshot van je story gemaakt.',
+    post_as_duo: 'Op duo-profiel plaatsen', post_as_duo_hint: 'Verschijnt ook op jullie gezamenlijke profiel',
+    set_status: 'Status instellen', status_title: 'Status', status_sub: 'Tekst, emoji, liedje of foto voor 24 uur', status_text: 'Je status staat 24 uur op je profiel.', status_ph: 'Waar ben je mee bezig?', status_clear: 'Status weghalen', status_hint: 'Statusfoto’s worden gecontroleerd door AI Guardian.', photo: 'Foto',
+    highlights_title: 'Highlights', highlights_sub: 'Bewaar je beste stories op je profiel', your_highlights: 'Jouw highlights', new_highlight: 'Nieuwe highlight', highlight_name_ph: 'Naam, bijv. Zomer', pick_stories: 'Tik op de stories die je wilt toevoegen.', no_stories_yet: 'Je hebt nog geen stories.', new: 'Nieuw',
+    duo_title: 'Duo-profielen', duo_sub: 'Een gezamenlijk profiel met een vriend', duo_text: 'Maak een gezamenlijk profiel met een vriend. Jullie houden allebei je eigen account; het duo-profiel start pas als je vriend accepteert.',
+    duo_new: 'Nieuw duo-profiel', duo_partner: 'Gebruikersnaam van je vriend', duo_name: 'Naam van het duo', duo_handle: 'Gebruikersnaam van het duo', duo_invite: 'Uitnodiging sturen', duo_hint: 'Jullie kunnen het duo-profiel allebei altijd stoppen.', duo_sent: 'Uitnodiging verstuurd!',
+    duo_pending: 'wacht op acceptatie', duo_active: 'actief', duo_leave: 'Duo stoppen', duo_badge: 'Duo', duo_first_post: 'Plaats iets en kies “Op duo-profiel plaatsen”.', accept: 'Accepteren', decline: 'Weigeren', err_duo_partner: 'Die persoon kan niet uitgenodigd worden.',
+    n_duo_invite: '{u} nodigt je uit voor een duo-profiel: {name}.', n_duo_accepted: '{u} heeft jullie duo-profiel {name} geaccepteerd.', n_duo_post: '{u} plaatste iets op jullie duo-profiel {name}.',
+    twofa_title: 'Inloggen in twee stappen', twofa_on: 'Inloggen in twee stappen staat aan', twofa_off_short: 'Uit – aanbevolen', twofa_on_text: 'Als je inlogt op een nieuw apparaat heb je ook een code uit je authenticator-app nodig.',
+    twofa_text: 'Beveilig je account met een 6-cijferige code uit een authenticator-app (bijvoorbeeld Proton Authenticator, Aegis of 2FAS).', twofa_step1: 'Installeer een authenticator-app op je telefoon.', twofa_step2: 'Tik op de knop hieronder, of kopieer de geheime sleutel in de app.', twofa_step3: 'Typ de 6-cijferige code uit de app om het aan te zetten.',
+    twofa_open_app: 'Openen in authenticator-app', twofa_secret: 'Geheime sleutel', twofa_code: 'Code uit je app', twofa_enable: 'Aanzetten', twofa_disable: 'Uitzetten', twofa_enabled: 'Inloggen in twee stappen staat aan. Andere apparaten zijn uitgelogd.', twofa_needed: 'Vul de code uit je authenticator-app in.',
+    err_needs_2fa: 'Vul de code uit je authenticator-app in.', err_wrong_2fa: 'Die code klopt niet.', copy: 'Kopiëren',
+    sessions_title: 'Ingelogde apparaten', sessions_sub: 'Zie waar je bent ingelogd', this_device: 'dit apparaat', logout_others: 'Alle andere apparaten uitloggen', n_new_login: 'Nieuwe inlog op je account: {d}. Was jij dit niet? Verander je wachtwoord.',
+  });
+})();

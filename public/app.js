@@ -241,7 +241,7 @@ document.addEventListener('click', async (e) => {
     case 'media': {
       const now = Date.now(), k = 'm' + id;
       if (lastTap.k === k && now - lastTap.t < 320) { lastTap = { k: null, t: 0 }; heartPop(el); likeOnly(id); }
-      else { lastTap = { k, t: now }; const v = el.querySelector('video'); if (v) setTimeout(() => { if (lastTap.k === k) { S.muted = !S.muted; $$('video[data-feed]').forEach((x) => { x.muted = S.muted; }); $$('.snd use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); } }, 330); }
+      else { lastTap = { k, t: now }; const v = el.querySelector('video'); if (v) setTimeout(() => { if (lastTap.k === k) { S.muted = !S.muted; feedAudio.muted = S.muted; if (!S.muted && S.audioPost) feedAudio.play().catch(() => {}); $$('video[data-feed]').forEach((x) => { x.muted = S.muted; }); $$('.snd use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); } }, 330); }
       break;
     }
     case 'moments': openMoments(Number(el.dataset.uid)); break;
@@ -265,11 +265,12 @@ function musicEmbed(m, mini = false) {
 }
 function openMusic(m) {
   if (!m) return;
+  if (m.url && m.type !== 'sound' && m.type !== 'deezer' && S.chipAudio && !S.chipAudio.paused && S.chipAudio.dataset.src === m.url) { S.chipAudio.pause(); }
   if (m.type === 'soundcloud' || m.type === 'youtube') { openSheet(`<h3>${ic('i-music')} ${esc(m.title)}</h3><div class="body">${musicEmbed(m)}<p class="muted small center">${t(m.type === 'youtube' ? 'yt_note' : 'sc_note')}</p></div>`); return; }
   if (m.type === 'spotify') {
     openSheet(`<h3>${ic('i-music')} ${esc(m.title)}</h3><div class="body"><iframe class="spotify" src="https://open.spotify.com/embed/track/${esc(m.id)}?utm_source=kring" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify"></iframe>
       <p class="muted small center">${t('spotify_note')}</p></div>`);
-  } else if (m.type === 'sound') {
+  } else if (m.url) {
     const a = S.chipAudio || (S.chipAudio = new Audio());
     if (m.url && a.dataset.src === m.url && !a.paused) { a.pause(); return; }
     if (m.url) { a.src = m.url; a.dataset.src = m.url; a.play().catch(() => {}); }
@@ -288,7 +289,7 @@ function repostLine(p) {
 function postCard(p) {
   const u = p.user;
   const meta = [p.country ? `${flag(p.country, 16)} ${esc(countryName(p.country))}` : '', p.audience !== 'public' ? `${ic(p.audience === 'followers' ? 'i-users' : p.audience === 'album' ? 'i-album' : 'i-ring')} ${esc(p.audience === 'circle' && p.circle ? p.circle : p.audience === 'album' && p.album ? p.album.title : t('aud_' + p.audience))}` : ''].filter(Boolean).join(' · ');
-  return `<article class="post" data-post="${p.id}">
+  return `<article class="post" data-post="${p.id}" ${p.music?.url && !p.locked && !p.isVideo ? `data-audio="${esc(p.music.url)}"` : ''}>
     ${repostLine(p)}
     <div class="post-h">
       <a href="#/u/${esc(u.username)}">${av(u, 36)}</a>
@@ -488,17 +489,25 @@ async function openComments(id) {
 }
 
 // ---------------------------------------------------------------- video autoplay in feeds
+// Music on photo posts starts by itself when the post is on screen (after your first tap anywhere, browsers allow sound).
+const feedAudio = new Audio(); feedAudio.loop = true;
+addEventListener('pointerdown', () => { if (S.muted === undefined || S.autoSound !== false) { S.soundUnlocked = true; } }, { once: true });
 function autoplay(root) {
   const io = new IntersectionObserver((ents) => {
     for (const en of ents) {
       const v = en.target;
+      if (v.tagName === 'ARTICLE') {
+        if (en.isIntersecting && en.intersectionRatio > 0.6) { if (feedAudio.dataset.src !== v.dataset.audio) { feedAudio.src = v.dataset.audio; feedAudio.dataset.src = v.dataset.audio; } feedAudio.muted = S.muted; feedAudio.play().catch(() => {}); S.audioPost = v; }
+        else if (S.audioPost === v) feedAudio.pause();
+        continue;
+      }
       if (en.isIntersecting && en.intersectionRatio > 0.6) { v.muted = S.muted; v.preload = 'auto'; v.play().catch(() => {}); } else v.pause();
     }
   }, { threshold: [0, 0.6, 1] });
-  const scan = () => $$('video[data-feed]:not([data-io])', root).forEach((v) => { v.dataset.io = 1; io.observe(v); });
+  const scan = () => { $$('video[data-feed]:not([data-io]), article[data-audio]:not([data-io])', root).forEach((v) => { v.dataset.io = 1; io.observe(v); }); };
   scan();
   const cd = setInterval(() => $$('[data-countdown]', root).forEach((el) => { el.textContent = countdown(Number(el.dataset.countdown)); }), 1000);
-  return { scan, stop: () => { io.disconnect(); clearInterval(cd); } };
+  return { scan, stop: () => { io.disconnect(); clearInterval(cd); feedAudio.pause(); } };
 }
 function countdown(ts) {
   let s = Math.max(0, Math.floor((ts - Date.now()) / 1000));
@@ -592,6 +601,19 @@ function stickerHTML(s, i, { post = null, edit = false } = {}) {
   const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'hashtag' && !edit ? '' : '';
   return `<${tag} class="stk stk-${s.type} st${s.style || 0}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
 }
+// Screenshot alerts: computers report the screenshot key; phones don't tell websites, so this only works there.
+addEventListener('keyup', (e) => {
+  const shot = e.key === 'PrintScreen' || (e.metaKey && e.shiftKey && ['3', '4', '5', 's', 'S'].includes(e.key)) || (e.key === 's' && e.shiftKey && (e.metaKey || e.getModifierState?.('OS')));
+  const p = S.viewingPost; if (!shot || !p || p.mine) return;
+  api(`/api/posts/${p.id}/screenshot`, { method: 'POST' }).catch(() => {}); toast(t('screenshot_reported'));
+});
+// View-once stories are hidden as soon as the page loses focus (makes screen recording on computers harder).
+addEventListener('blur', () => { if (S.viewingPost?.viewOnce) $('#viewer')?.classList.add('blurred'); });
+addEventListener('focus', () => $('#viewer')?.classList.remove('blurred'));
+async function openHighlight(id) {
+  try { const r = await api('/api/highlights/' + id); if (!r.items.length) return toast(t('nothing_yet'));
+    mv = { groups: [{ user: r.user, items: r.items, highlight: r.highlight }], gi: 0, i: 0, timer: null }; document.body.style.overflow = 'hidden'; showMoment(); } catch (e) { toast(errText(e)); }
+}
 // ---------------------------------------------------------------- moments viewer
 // Album recap: a full-screen slideshow with a Kring Sound, made in the browser.
 function playRecap(r) {
@@ -619,7 +641,7 @@ function playRecap(r) {
   v.onclick = (e) => { if (e.target.closest('[data-rc=close]')) close(); };
 }
 let mv = null;
-function closeViewer() { $('#mva')?.pause(); if (!mv) return; clearTimeout(mv.timer); mv = null; const v = $('#viewer'); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; loadMoments(); }
+function closeViewer() { $('#mva')?.pause(); S.viewingPost = null; if (!mv) return; clearTimeout(mv.timer); mv = null; const v = $('#viewer'); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; loadMoments(); }
 function openMoments(uid) {
   const groups = S.momentGroups || []; const gi = groups.findIndex((g) => g.user.id === uid); if (gi < 0) return;
   mv = { groups, gi, i: 0, timer: null };
@@ -634,13 +656,17 @@ function showMoment() {
     <div class="mv-head">${av(g.user, 34)}<a href="#/u/${esc(g.user.username)}" style="color:#fff">${nameTag(g.user)}</a><span style="opacity:.75;font-size:13px">${esc(ago(p.createdAt))}</span><span class="grow"></span>
       ${g.user.id === S.me.id ? `<button class="ib" data-mv="del" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-mv="report" aria-label="${t('report')}">${ic('i-dots')}</button>`}
       <button class="ib" data-mv="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
-    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (p.music?.type === 'sound' && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
+    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (!!p.music?.url && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
       ${(p.stickers || []).map((st, i) => stickerHTML(st, i, { post: p })).join('')}</div></div>
     ${p.tags?.length ? `<div class="mv-tags">${p.tags.map((u) => `<a href="#/u/${esc(u.username)}">${av(u, 22)}${esc(u.username)}</a>`).join('')}</div>` : ''}
     ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}
-    ${p.music ? `<div class="mv-music">${p.music.type !== 'sound' ? musicEmbed(p.music, true) : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
+    ${p.music ? `<div class="mv-music">${!p.music.url ? musicEmbed(p.music, true) : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
   const mva = v.querySelector('#mva'); if (mva) { mva.muted = false; mva.play().catch(() => {}); }
   const seen = LS.get('kring-seen', {}); seen[g.user.id] = Math.max(seen[g.user.id] || 0, p.createdAt); LS.set('kring-seen', seen);
+  if (g.user.id !== S.me.id) api(`/api/posts/${p.id}/seen`, { method: 'POST' }).catch(() => {});
+  S.viewingPost = p;
+  if (p.viewOnce) v.insertAdjacentHTML('beforeend', `<div class="once-tag">${ic('i-eye')} ${t('view_once_tag')}</div>`);
+  if (g.user.id === S.me.id && p.kind === 'moment') v.insertAdjacentHTML('beforeend', `<button class="mv-viewers" data-mv="viewers">${ic('i-eye')} ${nf(p.views || 0)}</button>`);
   const bar = v.querySelector(`.mv-bars i:nth-child(${mv.i + 1}) b`);
   const start = (ms) => { requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); mv.timer = setTimeout(() => stepMoment(1), ms); };
   const vid = v.querySelector('video');
@@ -657,6 +683,7 @@ function showMoment() {
       mv.timer = setTimeout(() => stepMoment(1), 4000);
     }
     else if (e.target.closest('a.stk')) { closeViewer(); }
+    else if (k === 'viewers') { clearTimeout(mv.timer); try { const { viewers } = await api(`/api/posts/${p.id}/viewers`); openSheet(`<h3>${t('viewers')} (${viewers.length})</h3><div class="list">${viewers.map((u) => `<a class="li" href="#/u/${esc(u.username)}" data-a="user" data-u="${esc(u.username)}">${av(u, 36)}<div class="t">${nameTag(u)}<small>${esc(ago(u.at))}${u.screenshot ? ' · 📸 ' + t('took_screenshot') : ''}</small></div></a>`).join('') || `<p class="muted pad">${t('no_viewers')}</p>`}</div>`, { onClose: () => showMoment() }); } catch {} }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
@@ -752,7 +779,7 @@ function reelSound(el, play) {
 }
 function reelHTML(p) {
   const u = p.user;
-  const snd = p.music?.type === 'sound' && p.music.url;
+  const snd = p.music?.url;
   return `<section class="reel" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''}>
     <video src="${esc(p.media)}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
     ${snd ? `<audio data-snd src="${esc(p.music.url)}" loop preload="none"></audio>` : ''}
@@ -831,6 +858,7 @@ route(/^\/create$/, async () => {
     pick.ondragleave = () => pick.classList.remove('drag');
     pick.ondrop = (e) => { e.preventDefault(); pick.classList.remove('drag'); e.dataTransfer.files[0] && choose(e.dataTransfer.files[0]); };
     if (S.pendingFile) { const f = S.pendingFile; S.pendingFile = null; choose(f); }
+    api('/api/me/duos').then((r) => { S.myDuos = r.duos.filter((d) => d.status === 'active'); }).catch(() => {});
   };
   const choose = async (f) => {
     if (!/^(image|video)\//.test(f.type)) return toast(t('err_bad_image'));
@@ -855,10 +883,12 @@ route(/^\/create$/, async () => {
     $('#cv').innerHTML = `<div class="seg kind-seg" style="margin:12px 16px 0">${['post', 'moment'].map((k) => `<button data-kind="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
       <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar}">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img src="${url}" alt="">`}
         ${draft.stickers.map((st, i) => stickerHTML(st, i, { edit: true })).join('')}</div>
-        ${draft.kind === 'moment' ? `<button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button>` : ''}</div>
+        ${draft.kind === 'moment' ? `<div class="stk-tools"><button class="stk-add" id="txtadd">Aa</button><button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button></div>` : ''}</div>
       <div class="pad" style="padding-top:4px"><textarea class="input" id="cap" maxlength="2200" placeholder="${t(draft.kind === 'moment' ? 'cap_moment' : 'cap_placeholder')}">${esc(draft.caption || '')}</textarea>
       <div class="small muted" style="text-align:end" id="capn">0/2200</div></div>
       ${draft.kind === 'post' ? optRow('aud', draft.audience === 'public' ? 'i-globe' : draft.audience === 'followers' ? 'i-users' : draft.audience === 'album' ? 'i-album' : 'i-ring', t('audience'), esc(audLabel)) : ''}
+      ${draft.kind === 'moment' ? `<label class="opt-row"><span class="ic">${ic('i-eye')}</span><span class="grow"><b>${t('view_once')}</b><small>${t('view_once_hint')}</small></span><span class="switch"><input type="checkbox" id="vonce" ${draft.viewOnce ? 'checked' : ''}><i></i></span></label>` : ''}
+      ${draft.kind === 'post' && S.myDuos?.length ? `<label class="opt-row"><span class="ic">${ic('i-users')}</span><span class="grow"><b>${t('post_as_duo')}</b><small>${t('post_as_duo_hint')}</small></span><select class="input" id="duosel" style="width:auto"><option value="">—</option>${S.myDuos.map((d) => `<option value="${d.id}" ${draft.duoId === d.id ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>` : ''}
       ${optRow('tags', 'i-at', t('tag_people'), draft.tags.length ? esc(draft.tags.map((x) => '@' + x).join(', ')) : t('tag_people_hint'))}
       ${optRow('country', 'i-flag', t('passport_add'), draft.country ? `${flag(draft.country, 16)} ${esc(countryName(draft.country))}` : t('passport_hint'))}
       ${draft.kind === 'post' ? optRow('capsule', 'i-capsule', t('capsule'), draft.unlockAt ? t('capsule_opens', { date: dateStr(draft.unlockAt) }) : t('capsule_hint')) : ''}
@@ -870,6 +900,9 @@ route(/^\/create$/, async () => {
     $('#chg').onclick = () => { draft.file = draft.blob = null; draft.stickers = []; stepPick(); };
     $$('[data-kind]').forEach((b) => (b.onclick = () => { draft.kind = b.dataset.kind; if (draft.kind === 'moment') draft.audience = 'followers'; else draft.audience = draft.albumId ? 'album' : 'public'; stepDetails(); }));
     if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; }; im.src = url; }
+    $('#vonce')?.addEventListener('change', (e) => { draft.viewOnce = e.target.checked; });
+    $('#duosel')?.addEventListener('change', (e) => { draft.duoId = Number(e.target.value) || null; });
+    $('#txtadd')?.addEventListener('click', () => { const s2 = openSheet(`<h3>${t('stk_text')}</h3><div class="body"><textarea class="input big-text" id="tt" maxlength="80" placeholder="${t('stk_text_ph')}"></textarea><button class="btn primary block" id="tok" style="margin-top:8px">${t('add')}</button></div>`); $('#tt').focus(); s2.querySelector('#tok').onclick = () => { const v = $('#tt').value.trim(); closeSheet(); if (v) { draft.stickers.push({ type: 'text', text: v, x: 0.5, y: 0.35, scale: 1.3, rot: 0, style: 3 }); stepDetails(); } }; });
     $('#stkadd')?.addEventListener('click', () => stickerTray((st) => { draft.stickers.push({ x: 0.5, y: 0.45, scale: 1, rot: 0, style: 0, ...st }); stepDetails(); }));
     bindStickerEditor($('#frame'), draft.stickers, () => stepDetails());
     $('#aigen').onchange = (e) => { draft.aiGenerated = e.target.checked; };
@@ -905,6 +938,8 @@ route(/^\/create$/, async () => {
     fd.append('caption', draft.caption || ''); fd.append('kind', draft.kind);
     if (draft.kind === 'moment' && draft.stickers?.length) fd.append('stickers', JSON.stringify(draft.stickers));
     if (draft.tags?.length) fd.append('tags', JSON.stringify(draft.tags));
+    if (draft.kind === 'moment' && draft.viewOnce) fd.append('viewOnce', '1');
+    if (draft.kind === 'post' && draft.duoId) fd.append('duoId', draft.duoId);
     fd.append('audience', draft.kind === 'moment' ? 'followers' : draft.audience);
     if (draft.circleId) fd.append('circleId', draft.circleId); if (draft.albumId) fd.append('albumId', draft.albumId);
     if (draft.country) fd.append('country', draft.country); if (draft.unlockAt && draft.kind === 'post') fd.append('unlockAt', draft.unlockAt);
@@ -1100,15 +1135,16 @@ async function musicSheet({ sounds = false, video = true, current = null, keepOr
   let cfg = { spotifySearch: false }; try { cfg = await api('/api/music/config'); } catch {}
   let mine = { connected: false, recent: [], top: [] }; let spot = { available: false }; try { spot = await api('/api/spotify/status'); if (spot.connected) mine = await api('/api/spotify/mine'); } catch {}
   let list = []; if (sounds) { try { list = (await api('/api/sounds')).sounds; } catch {} }
-  const tab = sounds ? 'sounds' : 'spotify';
+  const tab = 'find';
   const b = openSheet(`<h3>${esc(title || t('add_music'))}</h3><div class="body">
-    ${sounds ? `<div class="seg" style="margin-bottom:12px"><button data-mt="sounds" class="on">Kring Sounds</button><button data-mt="spotify">${t('music_links')}</button></div>` : ''}
-    <div id="mt-sounds" ${tab === 'sounds' ? '' : 'hidden'}>
+    <div class="seg" style="margin-bottom:12px"><button data-mt="find" class="on">${ic('i-search')} ${t('search')}</button>${sounds ? `<button data-mt="sounds">Kring Sounds</button>` : ''}<button data-mt="spotify">${t('music_more')}</button></div>
+    <div id="mt-find"><input class="input" id="dzq" type="search" placeholder="${t('search_song')}" autocomplete="off"><div class="list" id="dzr" style="margin:8px -16px"><div class="spin"></div></div><p class="hint">${t('deezer_note')}</p></div>
+    <div id="mt-sounds" hidden>
       <p class="muted small" style="margin-top:0">${t('sounds_intro')}</p>
       <div class="list" style="margin:0 -16px">${list.map((x) => `<div class="li"><button class="ib" data-play="${esc(x.url)}" aria-label="${t('preview')}">${ic('i-play')}</button><div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')} · ${Math.round(x.duration || 0)}s</small></div><button class="btn sm ${current && current.type === 'sound' && current.id === x.id ? 'primary' : ''}" data-snd="${x.id}">${t('choose')}</button></div>`).join('') || `<p class="muted small pad">${t('no_sounds')}</p>`}</div>
       ${video ? `<label class="row" style="margin:12px 0"><input type="checkbox" id="keep" ${keepOriginal ? 'checked' : ''} style="width:20px;height:20px;accent-color:var(--brand)"> <span class="small">${t('keep_original')}</span></label>` : ''}
     </div>
-    <div id="mt-spotify" ${tab === 'spotify' ? '' : 'hidden'}>
+    <div id="mt-spotify" hidden>
       ${mine.connected ? `${[['top', mine.top], ['recent', mine.recent]].filter(([, l]) => l.length).map(([k, l]) => `<div class="sect" style="padding:6px 0">${t('spot_' + k)}</div><div class="list" style="margin:0 -16px 8px">${l.slice(0, 10).map((x) => `<button class="li" style="width:100%;text-align:left" data-track="${esc(JSON.stringify(x))}">${x.thumb ? `<img class="thumb" src="${esc(x.thumb)}" alt="">` : ic('i-music')}<div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></div></button>`).join('')}</div>`).join('')}`
         : spot.available ? `<button class="btn block spotify-btn" id="spcon" style="margin-bottom:12px">${ic('i-music')} ${t('spot_connect')}</button>` : ''}
       ${cfg.spotifySearch ? `<input class="input" id="sq" type="search" placeholder="${t('search_song')}" autocomplete="off"><div class="list" id="sr" style="margin:8px -16px"></div><p class="muted small center">${t('or')}</p>`
@@ -1122,7 +1158,9 @@ async function musicSheet({ sounds = false, video = true, current = null, keepOr
     ${current ? `<div style="height:10px"></div><button class="btn danger block" id="mrm">${t('remove_music')}</button>` : ''}
     <audio id="prev" preload="none"></audio></div>`, { onClose: () => { const a = $('#prev'); if (a) a.pause(); } });
   const done = (m) => { const keep = !!$('#keep')?.checked; $('#prev')?.pause(); S.sheetClose = null; closeSheet(); onPick(m, keep); };
-  b.querySelectorAll('[data-mt]').forEach((x) => (x.onclick = () => { b.querySelectorAll('[data-mt]').forEach((y) => y.classList.toggle('on', y === x)); $('#mt-sounds').hidden = x.dataset.mt !== 'sounds'; $('#mt-spotify').hidden = x.dataset.mt !== 'spotify'; }));
+  b.querySelectorAll('[data-mt]').forEach((x) => (x.onclick = () => { b.querySelectorAll('[data-mt]').forEach((y) => y.classList.toggle('on', y === x)); for (const k of ['find', 'sounds', 'spotify']) { const el = $('#mt-' + k); if (el) el.hidden = x.dataset.mt !== k; } }));
+  const dzDraw = async (q) => { try { const { tracks } = await api('/api/music/find?q=' + encodeURIComponent(q || '')); $('#dzr').innerHTML = tracks.map((x) => `<div class="li"><button class="ib" data-play="/api/music/preview/${esc(x.id)}" aria-label="${t('preview')}">${ic('i-play')}</button>${x.thumb ? `<img class="thumb" src="${esc(x.thumb)}" alt="">` : ''}<div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></div><button class="btn sm" data-track="${esc(JSON.stringify(x))}">${t('choose')}</button></div>`).join('') || `<p class="muted small pad">${t('no_results')}</p>`; } catch { $('#dzr').innerHTML = ''; } };
+  dzDraw(''); let dzt; $('#dzq').oninput = (e) => { clearTimeout(dzt); dzt = setTimeout(() => dzDraw(e.target.value.trim()), 300); };
   b.onclick = async (e) => {
     const pl = e.target.closest('[data-play]'); if (pl) { const a = $('#prev'); if (a.dataset.src === pl.dataset.play && !a.paused) a.pause(); else { a.src = pl.dataset.play; a.dataset.src = pl.dataset.play; a.play().catch(() => {}); } }
     const sn = e.target.closest('[data-snd]'); if (sn) { const x = list.find((y) => y.id === Number(sn.dataset.snd)); done({ type: 'sound', id: x.id, title: x.title, artist: x.artist }); }
@@ -1167,6 +1205,9 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
       ${u.bio ? `<div class="prof-bio">${richText(u.bio)}</div>` : ''}
       ${u.song ? `<div class="prof-song">${musicChip(u.song)}</div>` : me ? `<div class="prof-song"><button class="music-chip add" id="addsong">${ic('i-music')}<span>${t('add_favorite_song')}</span></button></div>` : ''}
       ${!u.bio && me ? `<a class="small" href="#/settings/edit" style="color:var(--blue)">+ ${t('add_bio')}</a>` : ''}
+      ${u.status ? `<div class="status-bubble">${u.status.photo ? `<img src="${esc(u.status.photo)}" alt="">` : ''}<div>${u.status.emoji ? `<span class="emo">${esc(u.status.emoji)}</span> ` : ''}${esc(u.status.text || '')}${u.status.music ? musicChip(u.status.music, 'sm') : ''}</div></div>` : me ? `<a class="small" href="#/settings/status" style="color:var(--blue)">+ ${t('set_status')}</a>` : ''}
+      ${d.duos?.length ? `<div class="chips" style="margin-top:6px">${d.duos.map((x) => `<a class="chip" href="#/d/${esc(x.handle)}">${ic('i-users')} ${esc(x.name)}</a>`).join('')}</div>` : ''}
+      <div class="hl-row" id="hlrow"></div>
       ${d.followsYou ? `<span class="chip">${t('follows_you')}</span>` : ''}
       <div class="prof-btns">${me ? `<a class="btn" href="#/settings/edit">${t('edit_profile')}</a><a class="btn" href="#/albums">${t('albums')}</a><button class="btn" data-a="share-profile">${t('share_profile')}</button>`
         : `${followBtn(u.id, d.follow, 'btn')}<a class="btn" href="#/messages/${u.id}">${t('message')}</a><button class="btn" style="flex:0 0 44px;padding:0" id="pmenu" aria-label="${t('options')}">${ic('i-dots')}</button>`}</div>
@@ -1174,6 +1215,11 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
     ${d.canView ? `<div class="tabs">${tabs.map(([k, i]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}" aria-label="${t('tab_' + k)}">${ic(i)}</button>`).join('')}</div><div id="tabv"></div>`
       : `${empty('i-lock', t('private_account'), t('private_text'))}`}`;
   $$('[data-tab]').forEach((b) => (b.onclick = () => go(`/u/${u.username}?tab=${b.dataset.tab}`)));
+  api(`/api/users/${u.id}/highlights`).then(({ highlights }) => {
+    const row = $('#hlrow'); if (!row || (!highlights.length && !me)) return;
+    row.innerHTML = (me ? `<a class="hl" href="#/settings/highlights"><span class="hl-c add">${ic('i-plus')}</span><span>${t('new')}</span></a>` : '') + highlights.map((h) => `<button class="hl" data-hl="${h.id}"><span class="hl-c">${h.cover ? `<img src="${esc(h.cover)}" alt="">` : ''}</span><span>${esc(h.title)}</span></button>`).join('');
+    row.onclick = (e) => { const b = e.target.closest('[data-hl]'); if (b) openHighlight(Number(b.dataset.hl)); };
+  }).catch(() => {});
   $('#addsong')?.addEventListener('click', () => musicSheet({ sounds: false, title: t('favorite_song') }, async (m) => { if (!m) return; try { await api('/api/me', { method: 'PATCH', body: { song: m } }); S.me.song = m; render(); } catch (err) { toast(errText(err)); } }));
   $('[data-a=share-profile]')?.addEventListener('click', async () => { const url = location.origin + '/#/u/' + u.username; try { if (navigator.share) return await navigator.share({ url }); await navigator.clipboard.writeText(url); toast(t('link_copied')); } catch {} });
   $('#pmenu')?.addEventListener('click', () => {
@@ -1249,6 +1295,11 @@ route(/^\/notifications$/, async () => {
       case 'comment_like': return t('n_comment_like', { u: who });
       case 'repost': return t('n_repost', { u: who });
       case 'tagged': return t('n_tagged', { u: who });
+      case 'screenshot': return t('n_screenshot', { u: who });
+      case 'duo_invite': return t('n_duo_invite', { u: who, name: esc(n.text || '') });
+      case 'duo_accepted': return t('n_duo_accepted', { u: who, name: esc(n.text || '') });
+      case 'duo_post': return t('n_duo_post', { u: who, name: esc(n.text || '') });
+      case 'new_login': return t('n_new_login', { d: esc(n.text || '') });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
       case 'mention_comment': return t('n_mention_comment', { u: who, text: esc(n.text || '') });
       case 'failed': return t('n_failed');
@@ -1385,9 +1436,14 @@ route(/^\/settings$/, async () => {
     ${li('#/legal/terms', 'i-shield', t('terms'))}
     <div class="sect">${t('security')}</div>
     ${li('#/settings/password', 'i-lock', t('change_password'))}
+    ${li('#/settings/2fa', 'i-shield', t('twofa_title'), S.me.twoFactor ? t('twofa_on') : t('twofa_off_short'))}
+    ${li('#/settings/sessions', 'i-globe', t('sessions_title'), t('sessions_sub'))}
     ${li('#/settings/recovery', 'i-shield', t('recovery_title'), me.recoveryEmail || me.phone ? t('recovery_set') : t('recovery_missing'))}
     ${li('#/settings/data', 'i-globe', t('hosting_title'), t('hosting_sub'))}
     ${li('#/settings/interests', 'i-bot', t('interests_title'), t('interests_sub'))}
+    ${li('#/settings/status', 'i-music', t('status_title'), t('status_sub'))}
+    ${li('#/settings/highlights', 'i-star', t('highlights_title'), t('highlights_sub'))}
+    ${li('#/settings/duos', 'i-users', t('duo_title'), t('duo_sub'))}
     ${li('#/settings/spotify', 'i-music', 'Spotify', t('spot_settings_sub'))}
     ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
@@ -1488,6 +1544,87 @@ route(/^\/settings\/spotify$/, async () => {
     : `<p class="muted" style="margin-top:0">${t('spot_connect_text')}</p><button class="btn block spotify-btn" id="spon">${ic('i-music')} ${t('spot_connect')}</button><p class="hint">${t('spot_privacy')}</p>`;
   $('#spon')?.addEventListener('click', async () => { try { location.href = (await api('/api/spotify/connect', { method: 'POST' })).url; } catch (e) { toast(errText(e)); } });
   $('#spoff')?.addEventListener('click', async () => { await api('/api/spotify', { method: 'DELETE' }); render(); });
+});
+route(/^\/settings\/status$/, async () => {
+  const cur = S.me.status || {};
+  let music = cur.music || null, photo = null;
+  shell(topbar(t('status_title')) + `<div class="pad"><p class="muted" style="margin-top:0">${t('status_text')}</p>
+    <div class="row" style="gap:8px"><input class="input" id="se" maxlength="8" value="${esc(cur.emoji || '')}" placeholder="😎" style="width:70px;text-align:center;font-size:22px"><input class="input grow" id="st" maxlength="60" value="${esc(cur.text || '')}" placeholder="${t('status_ph')}"></div>
+    <div class="field" style="margin-top:12px"><span>${t('add_music')}</span><div class="row"><span class="grow" id="sm">${music ? musicChip(music) : `<span class="muted small">—</span>`}</span><button class="btn sm" id="smb">${t('choose')}</button></div></div>
+    <div class="field"><span>${t('photo')}</span><label class="btn sm">${ic('i-camera')} ${t('choose')}<input type="file" accept="image/*" id="sp" hidden></label> <span id="spn" class="small muted"></span></div>
+    <div class="err" id="err"></div><button class="btn primary block" id="go">${t('save_btn')}</button>${S.me.status ? `<button class="btn block" id="clr" style="margin-top:8px">${t('status_clear')}</button>` : ''}
+    <p class="hint">${t('status_hint')}</p></div>`);
+  $('#smb').onclick = () => musicSheet({ sounds: true, video: false, current: music }, (m) => { music = m; $('#sm').innerHTML = m ? musicChip(m) : '—'; });
+  $('#sp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { photo = await shrink(f, 1080); $('#spn').textContent = '✓'; } catch { toast(t('err_bad_image')); } };
+  const save = async (clear) => { const fd = new FormData(); if (!clear) { fd.append('text', $('#st').value); fd.append('emoji', $('#se').value); if (music) fd.append('music', JSON.stringify(music)); if (photo) fd.append('file', photo, 'status.jpg'); }
+    try { await upload('/api/me/status', fd); await refreshMe(); toast(t('saved_settings')); go('/u/' + S.me.username); } catch (err) { $('#err').textContent = errText(err); } };
+  $('#go').onclick = () => save(false); $('#clr')?.addEventListener('click', () => save(true));
+});
+route(/^\/settings\/highlights$/, async () => {
+  shell(topbar(t('highlights_title')) + '<div class="pad" id="hv"><div class="spin"></div></div>');
+  const [{ posts }, { highlights }] = await Promise.all([api('/api/me/story-archive'), api(`/api/users/${S.me.id}/highlights`)]);
+  const sel = new Set();
+  $('#hv').innerHTML = `${highlights.length ? `<h4>${t('your_highlights')}</h4><div class="list" style="margin:0 -16px 12px">${highlights.map((h) => `<div class="li"><span class="hl-c sm">${h.cover ? `<img src="${esc(h.cover)}" alt="">` : ''}</span><div class="t"><b>${esc(h.title)}</b><small>${h.count}</small></div><button class="btn sm danger" data-del="${h.id}">${t('delete')}</button></div>`).join('')}</div>` : ''}
+    <h4>${t('new_highlight')}</h4><input class="input" id="ht" maxlength="30" placeholder="${t('highlight_name_ph')}"><p class="hint">${t('pick_stories')}</p>
+    ${posts.length ? `<div class="grid3 pick">${posts.map((p) => `<button class="cell" data-pid="${p.id}">${p.thumb || p.media ? `<img src="${esc(p.isVideo ? p.thumb : p.media)}" alt="" loading="lazy">` : ''}<span class="tick">${ic('i-check')}</span></button>`).join('')}</div>` : `<p class="muted">${t('no_stories_yet')}</p>`}
+    <button class="btn primary block" id="hgo" style="margin-top:12px">${t('create')}</button>`;
+  $('#hv').onclick = async (e) => {
+    const c = e.target.closest('[data-pid]'); if (c) { const id = Number(c.dataset.pid); sel.has(id) ? sel.delete(id) : sel.add(id); c.classList.toggle('on', sel.has(id)); }
+    const d = e.target.closest('[data-del]'); if (d) { await api('/api/highlights/' + d.dataset.del, { method: 'DELETE' }); render(); }
+    if (e.target.closest('#hgo')) { try { await api('/api/highlights', { method: 'POST', body: { title: $('#ht').value, postIds: [...sel] } }); toast(t('done')); go('/u/' + S.me.username); } catch (err) { toast(errText(err)); } }
+  };
+});
+route(/^\/settings\/duos$/, async () => {
+  shell(topbar(t('duo_title')) + '<div class="pad" id="dv"><div class="spin"></div></div>');
+  const { duos } = await api('/api/me/duos');
+  $('#dv').innerHTML = `<p class="muted" style="margin-top:0">${t('duo_text')}</p>
+    ${duos.map((d) => `<div class="card"><div class="row" style="gap:10px"><span class="duo-av">${d.members.map((m) => av(m, 34)).join('')}</span><div class="grow"><b>${esc(d.name)}</b><div class="muted small">@${esc(d.handle)} · ${t('duo_' + d.status)}</div></div></div>
+      <div class="acts-row">${d.invitedMe ? `<button class="btn sm primary" data-da="accept" data-id="${d.id}">${t('accept')}</button><button class="btn sm" data-da="leave" data-id="${d.id}">${t('decline')}</button>` : d.status === 'active' ? `<a class="btn sm" href="#/d/${esc(d.handle)}">${t('view_profile')}</a><button class="btn sm danger" data-da="leave" data-id="${d.id}">${t('duo_leave')}</button>` : `<button class="btn sm" data-da="leave" data-id="${d.id}">${t('cancel')}</button>`}</div></div>`).join('')}
+    <h4>${t('duo_new')}</h4>
+    <label class="field"><span>${t('duo_partner')}</span><input class="input" id="dp" placeholder="@vriend" autocapitalize="off"></label>
+    <label class="field"><span>${t('duo_name')}</span><input class="input" id="dn" maxlength="50" placeholder="Delius & Anna"></label>
+    <label class="field"><span>${t('duo_handle')}</span><input class="input" id="dh" maxlength="30" placeholder="delius.en.anna" autocapitalize="off"></label>
+    <div class="err" id="err"></div><button class="btn primary block" id="dgo">${t('duo_invite')}</button><p class="hint">${t('duo_hint')}</p>`;
+  $('#dv').onclick = async (e) => {
+    const a = e.target.closest('[data-da]'); if (a) { await api(`/api/duos/${a.dataset.id}/${a.dataset.da}`, { method: 'POST' }); render(); }
+    if (e.target.closest('#dgo')) { try { await api('/api/duos', { method: 'POST', body: { partner: $('#dp').value, name: $('#dn').value, handle: $('#dh').value } }); toast(t('duo_sent')); render(); } catch (err) { $('#err').textContent = errText(err); } }
+  };
+});
+route(/^\/d\/([a-z0-9._]+)$/, async (handle) => {
+  shell(topbar('@' + handle) + '<div id="dpv"><div class="spin"></div></div>', { wide: true });
+  let d; try { d = await api('/api/duos/' + handle); } catch { $('#dpv').innerHTML = empty('i-users', t('user_not_found'), ''); return; }
+  $('#dpv').innerHTML = `<div class="prof"><div class="prof-top"><span class="duo-av big">${d.duo.members.map((m) => `<a href="#/u/${esc(m.username)}">${av(m, 72)}</a>`).join('')}</span>
+      <div class="prof-stats"><button><b>${nf(d.posts.length)}</b><span>${t('posts')}</span></button></div></div>
+      <div class="prof-name"><b>${esc(d.duo.name)}</b> <span class="chip">${t('duo_badge')}</span></div>
+      <div class="muted small">${d.duo.members.map((m) => `<a href="#/u/${esc(m.username)}">@${esc(m.username)}</a>`).join(' & ')}</div>${d.duo.bio ? `<div class="prof-bio">${richText(d.duo.bio)}</div>` : ''}
+      ${d.mine ? `<div class="prof-btns"><a class="btn" href="#/create">${t('create')}</a></div>` : ''}</div>
+    ${d.posts.length ? `<div class="grid3">${d.posts.map(gridCell).join('')}</div>` : empty('i-camera', t('no_posts'), d.mine ? t('duo_first_post') : '')}`;
+});
+route(/^\/settings\/2fa$/, async () => {
+  shell(topbar(t('twofa_title')) + '<div class="pad" id="tv"></div>');
+  if (S.me.twoFactor) {
+    $('#tv').innerHTML = `<div class="eu-note"><p><b>${ic('i-shield')} ${t('twofa_on')}</b></p><p>${t('twofa_on_text')}</p></div>
+      <label class="field"><span>${t('password')}</span><input class="input" type="password" id="pw" autocomplete="current-password"></label><label class="field"><span>${t('twofa_code')}</span><input class="input" id="cd" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <div class="err" id="err"></div><button class="btn block danger" id="off">${t('twofa_disable')}</button>`;
+    $('#off').onclick = async () => { try { await api('/api/me/2fa/disable', { method: 'POST', body: { password: $('#pw').value, code: $('#cd').value } }); await refreshMe(); render(); } catch (e) { $('#err').textContent = errText(e); } };
+    return;
+  }
+  const r = await api('/api/me/2fa/setup', { method: 'POST' });
+  $('#tv').innerHTML = `<p class="muted" style="margin-top:0">${t('twofa_text')}</p>
+    <ol class="install-steps"><li>${t('twofa_step1')}</li><li>${t('twofa_step2')}</li><li>${t('twofa_step3')}</li></ol>
+    <a class="btn block" href="${esc(r.uri)}">${ic('i-shield')} ${t('twofa_open_app')}</a>
+    <div class="field" style="margin-top:12px"><span>${t('twofa_secret')}</span><code class="secret" id="sec">${esc(r.secret.replace(/(.{4})/g, '$1 ').trim())}</code><button class="btn sm" id="cp">${t('copy')}</button></div>
+    <label class="field"><span>${t('twofa_code')}</span><input class="input" id="cd" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456"></label>
+    <div class="err" id="err"></div><button class="btn primary block" id="on">${t('twofa_enable')}</button>`;
+  $('#cp').onclick = async () => { try { await navigator.clipboard.writeText(r.secret); toast(t('link_copied')); } catch {} };
+  $('#on').onclick = async () => { try { await api('/api/me/2fa/enable', { method: 'POST', body: { code: $('#cd').value } }); await refreshMe(); toast(t('twofa_enabled')); render(); } catch (e) { $('#err').textContent = errText(e); } };
+});
+route(/^\/settings\/sessions$/, async () => {
+  shell(topbar(t('sessions_title')) + '<div class="pad" id="sv"><div class="spin"></div></div>');
+  const { sessions } = await api('/api/me/sessions');
+  $('#sv').innerHTML = `<div class="list" style="margin:0 -16px">${sessions.map((x) => `<div class="li">${ic('i-globe')}<div class="t"><b>${esc(x.device)}</b><small>${new Date(x.createdAt).toLocaleString(S.lang)}${x.current ? ' · ' + t('this_device') : ''}</small></div></div>`).join('')}</div>
+    <button class="btn block danger" id="lo" style="margin-top:12px">${t('logout_others')}</button>`;
+  $('#lo').onclick = async () => { await api('/api/me/sessions', { method: 'DELETE' }); toast(t('done')); render(); };
 });
 route(/^\/settings\/interests$/, async () => {
   shell(topbar(t('interests_title')) + '<div class="pad" id="iv"><div class="spin"></div></div>');
@@ -1941,7 +2078,8 @@ function authView(mode) {
     };
     $('#lf').onsubmit = async (e) => {
       e.preventDefault();
-      try { await api('/api/login', { method: 'POST', body: { login: $('#li').value, password: $('#lpw').value } }); await refreshMe(); syncConsent(); go('/'); render(); } catch (err) { $('#err').textContent = errText(err); }
+      try { await api('/api/login', { method: 'POST', body: { login: $('#li').value, password: $('#lpw').value, code: $('#l2fa')?.value } }); await refreshMe(); syncConsent(); go('/'); render(); }
+      catch (err) { if (err.code === 'needs_2fa' && !$('#l2fa')) { $('#lpw').closest('.field').insertAdjacentHTML('afterend', `<label class="field"><span>${t('twofa_code')}</span><input class="input" id="l2fa" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456" autofocus></label>`); $('#l2fa').focus(); $('#err').textContent = t('twofa_needed'); } else $('#err').textContent = errText(err); }
     };
   } else {
     const max = new Date(); max.setFullYear(max.getFullYear() - (S.config?.minAge || 16));
