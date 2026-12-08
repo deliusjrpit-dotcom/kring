@@ -89,16 +89,38 @@ const b32enc = (buf) => { let bits = '', out = ''; for (const b of buf) bits += 
 const b32dec = (s) => { let bits = ''; for (const c of s.replace(/=+$/, '')) { const v = B32.indexOf(c); if (v < 0) continue; bits += v.toString(2).padStart(5, '0'); } const out = []; for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2)); return Buffer.from(out); };
 function totpAt(secret, step) { const msg = Buffer.alloc(8); msg.writeUInt32BE(Math.floor(step / 0x100000000), 0); msg.writeUInt32BE(step >>> 0, 4); const h = crypto.createHmac('sha1', b32dec(secret)).update(msg).digest(); const o = h[h.length - 1] & 15; return String(((h.readUInt32BE(o) & 0x7fffffff) % 1e6)).padStart(6, '0'); }
 function totpOk(secret, code) { code = String(code || '').replace(/\s/g, ''); if (!/^\d{6}$/.test(code)) return false; const st = Math.floor(now() / 30000); return [-1, 0, 1].some((d) => totpAt(secret, st + d) === code); }
+// ---------- several accounts on one device (max 4) ----------
+// Every logged-in account on this device keeps its own session; the tokens live in a second HttpOnly cookie.
+const MAX_ACCOUNTS = 4;
+function deviceAccounts(req) {
+  const toks = [...new Set([...String(cookie(req, 'kring_accts') || '').split('.'), cookie(req, 'kring_sid') || ''].filter((x) => /^[0-9a-f]{64}$/.test(x)))].slice(-8);
+  const out = [], seen = new Set();
+  for (const token of toks) {
+    const s = get('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?', sha(token));
+    if (!s || s.expires_at <= now() || seen.has(s.user_id)) continue;
+    seen.add(s.user_id); out.push({ token, userId: s.user_id });
+  }
+  return out;
+}
+const sessCookie = (req, name, val) => `${name}=${val}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${val ? 60 * 86400 : 0}${req.secure ? '; Secure' : ''}`;
+function setAccounts(req, res, list) { res.set('Set-Cookie', sessCookie(req, 'kring_accts', list.map((a) => a.token).join('.'))); }
+// Room for one more account on this device? (logging in again to an account that is already here is always fine)
+const accountRoom = (req, userId) => deviceAccounts(req).filter((a) => a.userId !== userId).length < MAX_ACCOUNTS;
 function setSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?)', sha(token), userId, now(), now() + 60 * DAY, deviceName(req.get('user-agent')));
-  const secure = req.secure ? '; Secure' : '';
-  res.set('Set-Cookie', `kring_sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 86400}${secure}`);
+  res.set('Set-Cookie', sessCookie(req, 'kring_sid', token));
+  const others = deviceAccounts(req).filter((a) => a.userId !== userId);
+  setAccounts(req, res, [...others.slice(-(MAX_ACCOUNTS - 1)), { token, userId }]);
 }
+// Log out of the current account; if other accounts are logged in on this device, switch to the most recent one.
 function clearSession(req, res) {
   const t = cookie(req, 'kring_sid');
   if (t) run('DELETE FROM sessions WHERE token_hash = ?', sha(t));
-  res.set('Set-Cookie', 'kring_sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
+  const rest = deviceAccounts(req).filter((a) => a.token !== t);
+  res.set('Set-Cookie', sessCookie(req, 'kring_sid', rest.length ? rest[rest.length - 1].token : ''));
+  setAccounts(req, res, rest);
+  return rest.length > 0;
 }
 const seenCache = new Map();
 app.use((req, res, next) => {
@@ -308,6 +330,7 @@ app.get('/api/config', (req, res) => {
 app.get('/api/challenge', (req, res) => res.json(makeChallenge()));
 
 app.post('/api/signup', async (req, res) => {
+  if (!accountRoom(req, 0)) return fail(res, 400, 'max_accounts');
   if (limited('signup:' + req.ip, 5, 3600e3)) return fail(res, 429, 'too_many');
   const b = req.body || {};
   const username = clean(b.username, 30).toLowerCase();
@@ -381,11 +404,24 @@ app.post('/api/login', async (req, res) => {
     if (!totpOk(u.totp_secret, b.code)) { fails.push(t); buckets.set(key, fails); return fail(res, 401, 'wrong_2fa'); }
   }
   buckets.delete(key);
+  if (!accountRoom(req, u.id)) return fail(res, 400, 'max_accounts');
   setSession(req, res, u.id);
   notify(u.id, null, 'new_login', null, deviceName(req.get('user-agent')));
   res.json({ ok: true });
 });
-app.post('/api/logout', (req, res) => { clearSession(req, res); res.json({ ok: true }); });
+app.post('/api/logout', (req, res) => { const switched = clearSession(req, res); res.json({ ok: true, switched }); });
+app.get('/api/accounts', (req, res) => {
+  const cur = req.user?.id;
+  const list = deviceAccounts(req).map((a) => { const u = get('SELECT * FROM users WHERE id = ?', a.userId); if (!u) return null;
+    return { ...userOut(u), current: u.id === cur, unread: get('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0', u.id)?.n || 0 }; }).filter(Boolean);
+  res.json({ accounts: list, max: MAX_ACCOUNTS });
+});
+app.post('/api/accounts/switch', (req, res) => {
+  const a = deviceAccounts(req).find((x) => x.userId === Number(req.body?.userId));
+  if (!a) return fail(res, 404, 'not_found');
+  res.set('Set-Cookie', sessCookie(req, 'kring_sid', a.token));
+  res.json({ ok: true });
+});
 app.post('/api/reset', async (req, res) => {
   const b = req.body || {};
   const r = get('SELECT * FROM reset_tokens WHERE token_hash = ?', sha(String(b.token || '')));
@@ -1012,12 +1048,21 @@ const PUSH_TEXT = {
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
-  const n = get('SELECT n.*, u.username FROM notifications n LEFT JOIN users u ON u.id = n.actor_id WHERE n.user_id = ? AND n.read = 0 ORDER BY n.id DESC LIMIT 1', req.user.id);
-  const m = get('SELECT m.*, u.username FROM messages m JOIN users u ON u.id = m.from_id WHERE m.to_id = ? AND m.read = 0 ORDER BY m.id DESC LIMIT 1', req.user.id);
   const fill = (s, u, t) => s.replace('{u}', u ? '@' + u : 'Kring').replace('{t}', String(t || '').slice(0, 80));
-  if (m && (!n || m.created_at > n.created_at)) return res.json({ title: 'Kring', body: fill(L.message, m.username), url: '/#/messages/' + m.from_id, tag: 'dm-' + m.from_id });
-  if (!n) return res.json({ title: 'Kring', body: L.other, url: '/#/notifications', tag: 'kring' });
-  res.json({ title: 'Kring', body: fill(L[n.type] || L.other, n.username, n.text), url: n.post_id ? '/#/p/' + n.post_id : '/#/notifications', tag: 'n-' + n.id });
+  // With several accounts on this phone, show the newest news of any of them (title says which account).
+  const ids = [...new Set([req.user.id, ...deviceAccounts(req).map((a) => a.userId)])];
+  let best = null;
+  for (const id of ids) {
+    const n = get('SELECT n.*, u.username FROM notifications n LEFT JOIN users u ON u.id = n.actor_id WHERE n.user_id = ? AND n.read = 0 ORDER BY n.id DESC LIMIT 1', id);
+    const m = get('SELECT m.*, u.username FROM messages m JOIN users u ON u.id = m.from_id WHERE m.to_id = ? AND m.read = 0 ORDER BY m.id DESC LIMIT 1', id);
+    for (const [kind, x] of [['n', n], ['m', m]]) if (x && (!best || x.created_at > best.x.created_at)) best = { kind, x, id };
+  }
+  const who = best && ids.length > 1 ? get('SELECT username FROM users WHERE id = ?', best.id)?.username : null;
+  const title = who ? 'Kring · @' + who : 'Kring';
+  if (!best) return res.json({ title: 'Kring', body: L.other, url: '/#/notifications', tag: 'kring' });
+  const { kind, x } = best;
+  if (kind === 'm') return res.json({ title, body: fill(L.message, x.username), url: '/#/messages/' + x.from_id, tag: 'dm-' + x.from_id, userId: best.id });
+  res.json({ title, body: fill(L[x.type] || L.other, x.username, x.text), url: x.post_id ? '/#/p/' + x.post_id : '/#/notifications', tag: 'n-' + x.id, userId: best.id });
 });
 app.get('/api/tag-search', auth, (req, res) => {
   const q = clean(req.query.q, 30).replace(/^@/, '').replace(/[%_]/g, '').toLowerCase();
@@ -2143,6 +2188,34 @@ admin.delete('/ai-users', ownerOnly, (req, res) => {
   for (const u of list) deleteUser(u.id);
   modLog(req.user, 'removed AI test users', `${list.length} accounts`);
   res.json({ removed: list.length });
+});
+// Anonymous insights that may be sold or shared: only counts for large groups, never anything about one person.
+// Only adults who allowed statistics; groups smaller than INSIGHT_MIN people are left out.
+const INSIGHT_MIN = 50;
+admin.get('/insights', ownerOnly, (req, res) => {
+  const band = (a) => (a < 25 ? '18-24' : a < 35 ? '25-34' : '35+');
+  const users = all("SELECT id, birthdate, country FROM users WHERE consent_analytics = 1 AND is_ai = 0 AND (banned_until IS NULL OR banned_until < ?) ORDER BY last_seen DESC LIMIT 3000", now()).filter((u) => ageOf(u.birthdate) >= 18);
+  const groups = new Map();
+  for (const u of users) {
+    const k = band(ageOf(u.birthdate)) + '|' + (u.country || '??');
+    if (!groups.has(k)) groups.set(k, { ids: [], tags: new Map() });
+    groups.get(k).ids.push(u.id);
+  }
+  const out = [];
+  for (const [k, g] of groups) {
+    if (g.ids.length < INSIGHT_MIN) continue;
+    for (const id of g.ids) for (const x of algo.interests(id).tags) g.tags.set(x.tag, (g.tags.get(x.tag) || 0) + 1);
+    const [age, country] = k.split('|');
+    // a topic is only listed when at least INSIGHT_MIN/5 people in the group share it
+    out.push({ age, country, people: g.ids.length, topics: [...g.tags].filter(([, n]) => n >= INSIGHT_MIN / 5).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([tag, n]) => ({ tag, share: Math.round((n / g.ids.length) * 100) })) });
+  }
+  out.sort((x, y) => y.people - x.people);
+  if (req.query.format === 'csv') {
+    const rows = [['age', 'country', 'people', 'top_topics'], ...out.map((g) => [g.age, g.country, g.people, g.topics.map((x) => `#${x.tag} ${x.share}%`).join('; ')])];
+    res.set('Content-Type', 'text/csv; charset=utf-8'); res.set('Content-Disposition', 'attachment; filename="kring-insights.csv"');
+    return res.send(rows.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(',')).join('\n'));
+  }
+  res.json({ groups: out, minGroup: INSIGHT_MIN, consenting: users.length });
 });
 admin.get('/stats', ownerOnly, (req, res) => {
   const days = Math.max(7, Math.min(90, Number(req.query.days) || 14));

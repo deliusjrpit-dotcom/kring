@@ -1,5 +1,5 @@
 // Kring service worker: makes the app installable and loads the app shell fast. API calls and media are never cached here.
-const CACHE = 'kring-shell-v4';
+const CACHE = 'kring-shell-v5';
 const SHELL = ['/', '/style.css', '/app.js', '/i18n.js', '/i18n-nl.js', '/i18n-world.js', '/i18n-extra.js', '/legal.js', '/icon.svg', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -15,7 +15,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   e.waitUntil(fetch('/api/push/latest', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : { title: 'Kring', body: '', url: '/' }))
     .catch(() => ({ title: 'Kring', body: '', url: '/' }))
-    .then((n) => self.registration.showNotification(n.title || 'Kring', { body: n.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: n.tag || 'kring', renotify: true, data: { url: n.url || '/' } })));
+    .then((n) => self.registration.showNotification(n.title || 'Kring', { body: n.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: n.tag || 'kring', renotify: true, data: { url: n.userId ? '/?as=' + n.userId + (n.url || '/').replace(/^\//, '') : n.url || '/' } })));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

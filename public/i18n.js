@@ -97,7 +97,7 @@ window.KRING_I18N.en = {
   hero_1: 'Your people.', hero_2: 'Your moments.', hero_sub: 'Photos, spins and moments – without the noise. Made in Europe, run by an AI team, owned by people.',
   // cookies
   cookie_title: 'Cookies on Kring', cookie_text: 'We use one necessary cookie to keep you logged in. With your permission we also use statistics and personalised ads to keep Kring free.',
-  cookie_necessary: 'Only necessary', cookie_all: 'Accept all', cookie_choose: 'Choose myself', cookie_intro: 'You can change this at any time. We never sell your data.',
+  cookie_necessary: 'Only necessary', cookie_all: 'Accept all', cookie_choose: 'Choose myself', cookie_intro: 'You can change this at any time. We never sell your personal data, only anonymous group statistics.',
   cookie_nec_title: 'Necessary', cookie_nec_text: 'Keeps you logged in and secure. Always on.', cookie_an_title: 'Statistics', cookie_an_text: 'Anonymous counts that help us improve Kring.',
   cookie_ad_title: 'Personalised ads', cookie_ad_text: 'Ads based on your country and language.', cookie_ad_minor: 'Not available under 18 (EU law). You only see general ads.',
   // errors

@@ -601,3 +601,15 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .pol-tag { display: inline-flex; align-items: center; gap: 3px; color: #7c3aed !important; font-weight: 700; }
 .pol-tag svg { width: 12px; height: 12px; }
 .sm-select { width: auto; min-height: 32px; padding: 4px 8px; font-size: 13px; }
+.acc-switch { background: none; border: 0; font: inherit; color: inherit; padding: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.acc-switch .caret { font-size: 13px; opacity: .7; }
+.acc-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 4px; background: none; border: 0; border-radius: 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.acc-row:hover:not([disabled]) { background: var(--soft, #f4f4f6); }
+.acc-row .av { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; }
+.acc-row .av.plus { display: grid; place-items: center; background: var(--soft, #f0f0f3); font-size: 24px; font-weight: 700; }
+.acc-row small { display: block; color: var(--muted, #888); font-size: 13px; }
+.acc-row.on { background: #ff2e6312; } .acc-row .grow svg { width: 14px; height: 14px; }
+.acc-row > svg { width: 20px; height: 20px; color: #ff2e63; }
+.acc-row[disabled] { opacity: .55; cursor: default; }
+.acc-dot { background: #ff2e63; color: #fff; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 2px 7px; }
+.add-back { margin-bottom: 10px; }

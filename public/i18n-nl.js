@@ -79,7 +79,7 @@ window.KRING_I18N.nl = {
   forgot_hint: 'Wachtwoord vergeten? Vraag een moderator om een resetlink.', accept_terms_html: 'Ik ga akkoord met de {rules}, {terms} en {privacy}.', bot_check_running: 'Even checken dat je een mens bent…', bot_check_done: 'Menscheck gelukt',
   hero_1: 'Jouw mensen.', hero_2: 'Jouw momenten.', hero_sub: 'Foto’s, spins en moments – zonder ruis. Gemaakt in Europa, gerund door een AI-team, van mensen.',
   cookie_title: 'Cookies op Kring', cookie_text: 'We gebruiken één noodzakelijke cookie om je ingelogd te houden. Met jouw toestemming gebruiken we ook statistieken en persoonlijke advertenties, zodat Kring gratis blijft.',
-  cookie_necessary: 'Alleen noodzakelijk', cookie_all: 'Alles accepteren', cookie_choose: 'Zelf kiezen', cookie_intro: 'Je kunt dit altijd aanpassen. We verkopen je gegevens nooit.',
+  cookie_necessary: 'Alleen noodzakelijk', cookie_all: 'Alles accepteren', cookie_choose: 'Zelf kiezen', cookie_intro: 'Je kunt dit altijd aanpassen. We verkopen nooit je persoonsgegevens, alleen anonieme groepsstatistieken.',
   cookie_nec_title: 'Noodzakelijk', cookie_nec_text: 'Houdt je ingelogd en veilig. Staat altijd aan.', cookie_an_title: 'Statistieken', cookie_an_text: 'Anonieme tellingen die ons helpen Kring te verbeteren.',
   cookie_ad_title: 'Persoonlijke advertenties', cookie_ad_text: 'Advertenties op basis van je land en taal.', cookie_ad_minor: 'Niet beschikbaar onder de 18 (EU-wet). Je ziet alleen algemene advertenties.',
   err_file_too_big_online: 'Die video is nu te groot (max. 95 MB). Probeer een kortere.',

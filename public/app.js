@@ -125,8 +125,9 @@ function richText(s) {
 }
 const go = (h) => { location.hash = h; };
 const empty = (icon, title, text, extra = '') => `<div class="empty"><div class="em-ic">${ic(icon)}</div><h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${extra}</div>`;
-function topbar(title, { back = true, right = '' } = {}) {
-  return `<header class="topbar">${back ? `<button class="ib" data-a="back" aria-label="${t('back')}">${ic('i-back')}</button>` : ''}<h1>${esc(title)}</h1>${right}</header>`;
+function topbar(title, { back = true, right = '', switcher = false } = {}) {
+  const h = switcher ? `<h1><button class="acc-switch" data-accounts>${esc(title)} <span class="caret">▾</span></button></h1>` : `<h1>${esc(title)}</h1>`;
+  return `<header class="topbar">${back ? `<button class="ib" data-a="back" aria-label="${t('back')}">${ic('i-back')}</button>` : ''}${h}${right}</header>`;
 }
 
 // ---------------------------------------------------------------- state
@@ -198,6 +199,7 @@ async function render() {
     if (path.startsWith('/mastodon/')) return mastodonFinish(path.split('/')[2]);
     return authView(path === '/signup' ? 'signup' : 'login');
   }
+  if (S.query.get('add') && (path === '/login' || path === '/signup')) return authView(path === '/signup' ? 'signup' : 'login', true);
   if (S.me.banned) return bannedView();
   for (const r of routes) {
     const m = path.match(r.re);
@@ -1189,7 +1191,7 @@ function countrySheet(onPick, canClear) {
 
 // ---------------------------------------------------------------- PROFILE
 route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list) => {
-  const v = shell(topbar(username, { back: username !== S.me.username, right: username === S.me.username ? `<a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a>` : '' }) + '<div id="pv"><div class="spin"></div></div>', { wide: true });
+  const v = shell(topbar(username, { back: username !== S.me.username, switcher: username === S.me.username, right: username === S.me.username ? `<a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a>` : '' }) + '<div id="pv"><div class="spin"></div></div>', { wide: true });
   let d;
   try { d = await api('/api/users/' + username); } catch { $('#pv').innerHTML = empty('i-users', t('user_not_found'), t('not_found_text')); return; }
   const u = d.user, me = u.id === S.me.id;
@@ -1451,6 +1453,7 @@ route(/^\/settings$/, async () => {
     <label class="menu-li">${ic('i-heart')}<span class="grow">${t('push_title')}<small>${t('push_sub')}</small></span><span class="switch"><input type="checkbox" id="pushsw" ${pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 0) ? 'checked' : ''}><i></i></span></label>
     ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
+    <button class="menu-li" data-accounts>${ic('i-users')}<span class="grow">${t('acc_switch')}<small>${t('acc_switch_sub')}</small></span></button>
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
     <p class="center muted small pad">Kring · ${t('made_in_europe')} 🇪🇺</p>`);
@@ -1462,7 +1465,7 @@ route(/^\/settings$/, async () => {
   $('#chrono').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { chronoFeed: e.target.checked } }); S.me.chronoFeed = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#lang').onchange = async (e) => { setLang(e.target.value); try { await api('/api/me', { method: 'PATCH', body: { lang: e.target.value } }); S.me.lang = e.target.value; } catch {} render(); };
   $('#cookies').onclick = () => cookieSheet();
-  $('#logout').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); S.me = null; go('/'); render(); };
+  $('#logout').onclick = async () => { const r = await api('/api/logout', { method: 'POST' }).catch(() => ({})); S.me = null; if (r.switched) { await refreshMe(); toast(t('acc_switched', { u: S.me?.username || '' })); } go('/'); render(); };
 });
 route(/^\/settings\/edit$/, async () => {
   const me = S.me;
@@ -1963,8 +1966,15 @@ async function hqSounds(box) {
     }
   };
 }
+async function hqInsights(el) {
+  const d = await api('/api/admin/insights').catch(() => null); if (!d) return;
+  el.innerHTML = `<div class="card"><h4>${t('ins_title')}</h4><p class="small muted" style="margin-top:0">${t('ins_text', { n: d.minGroup })}</p>
+    ${d.groups.length ? d.groups.map((g) => `<div class="statrow"><span>${esc(g.age)} · ${esc(g.country)} · ${g.people}</span><small>${g.topics.map((x) => '#' + esc(x.tag) + ' ' + x.share + '%').join(', ') || '—'}</small></div>`).join('') : `<p class="small muted">${t('ins_none', { n: d.minGroup, c: d.consenting })}</p>`}
+    ${d.groups.length ? `<a class="btn sm" href="/api/admin/insights?format=csv" download>${ic('i-download')} CSV</a>` : ''}</div>`;
+}
 async function hqStats(box) {
   const d = await api('/api/admin/stats?days=' + (S.query.get('days') || 14));
+  setTimeout(() => { if (box.isConnected) { const el = document.createElement('div'); el.className = 'pad'; box.appendChild(el); hqInsights(el); } }, 0);
   const tot = d.perDay.reduce((a, x) => ({ v: a.v + x.visitors, p: a.p + x.views, ms: a.ms + x.ms * x.views }), { v: 0, p: 0, ms: 0 });
   const max = Math.max(1, ...d.perDay.map((x) => x.visitors));
   const fmtMs = (ms) => { const s = Math.round((ms || 0) / 1000); return s < 60 ? s + 's' : Math.floor(s / 60) + 'm ' + (s % 60) + 's'; };
@@ -2063,6 +2073,20 @@ async function installApp() {
     <p class="hint">${t('install_note')}</p></div>`);
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) installApp(); });
+// ---------- several accounts (max 4 per device) ----------
+async function accountsSheet() {
+  let d; try { d = await api('/api/accounts'); } catch (err) { return toast(errText(err)); }
+  const row = (u) => `<button class="acc-row ${u.current ? 'on' : ''}" ${u.current ? '' : `data-switch="${u.id}"`}><img class="av" src="${esc(u.avatar || '/icon.svg')}" alt=""><span class="grow">${nameTag(u)}<small>${esc(u.displayName || '')}</small></span>${u.unread && !u.current ? `<span class="acc-dot">${u.unread > 99 ? '99+' : u.unread}</span>` : ''}${u.current ? ic('i-check') : ''}</button>`;
+  const full = d.accounts.length >= d.max;
+  const b = openSheet(`<h3>${t('acc_switch')}</h3><div class="body">${d.accounts.map(row).join('')}
+    <button class="acc-row add" id="accadd" ${full ? 'disabled' : ''}><span class="av plus">+</span><span class="grow">${t('acc_add')}<small>${full ? t('acc_full', { n: d.max }) : t('acc_add_sub', { n: d.accounts.length, max: d.max })}</small></span></button></div>`);
+  b.onclick = async (e) => {
+    const sw = e.target.closest('[data-switch]');
+    if (sw) { try { await api('/api/accounts/switch', { method: 'POST', body: { userId: Number(sw.dataset.switch) } }); closeSheet(); await refreshMe(); syncConsent?.(); toast(t('acc_switched', { u: S.me.username })); go('/'); render(); } catch (err) { toast(errText(err)); } }
+    if (e.target.closest('#accadd') && !full) { closeSheet(); go('/login?add=1'); }
+  };
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-accounts]')) { e.preventDefault(); accountsSheet(); } });
 // ---------- phone notifications ----------
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 async function enablePush() {
@@ -2091,9 +2115,11 @@ document.addEventListener('click', async (e) => {
 });
 const langPicker = () => `<div class="lang-pick"><select id="lp" aria-label="${t('language')}">${Object.entries(LANG_NAMES).map(([k, n]) => `<option value="${k}" ${S.lang === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
 function bindLangPicker() { $('#lp').onchange = (e) => { setLang(e.target.value); LS.set('kring-lang-local', true); render(); }; }
-function authView(mode) {
+function authView(mode, adding = false) {
+  const addBar = adding ? `<button class="btn sm add-back" id="addback" type="button">${ic('i-back')} ${t('cancel')}</button><p class="banner small" style="margin:0 0 12px">${t('acc_adding')}</p>` : '';
+  if (adding) setTimeout(() => { $('#addback') && ($('#addback').onclick = () => { go('/'); render(); }); const sw = (id, to) => { const b = $(id); if (b) b.onclick = () => go(to + '?add=1'); }; sw('#tosu', '/signup'); sw('#toli', '/login'); }, 0);
   if (mode === 'login') {
-    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box"><div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('tagline')}</p></div>
+    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box">${addBar}<div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('tagline')}</p></div>
       <form id="lf"><label class="field"><span>${t('login_id')}</span><input class="input" id="li" autocomplete="username" autocapitalize="off" required></label>
       <label class="field"><span>${t('password')}</span><input class="input" type="password" id="lpw" autocomplete="current-password" required></label>
       <div class="err" id="err"></div><button class="btn primary block">${t('login')}</button></form>
@@ -2118,7 +2144,7 @@ function authView(mode) {
     };
   } else {
     const max = new Date(); max.setFullYear(max.getFullYear() - (S.config?.minAge || 16));
-    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box"><div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('signup_sub')}</p></div>
+    $('#app').innerHTML = `<div class="auth">${heroHTML()}<div class="auth-box">${addBar}<div class="brand"><svg><use href="#logo"/></svg><b>kring</b><p>${t('signup_sub')}</p></div>
       <form id="sf">
         <label class="field"><span>${t('email')}</span><input class="input" type="email" id="se" autocomplete="email" required></label>
         <label class="field"><span>${t('display_name')}</span><input class="input" id="sd" maxlength="50" autocomplete="name"></label>
@@ -2236,6 +2262,9 @@ async function syncConsent() {
   applyTheme(); setLang(pickLang());
   try { S.config = await api('/api/config'); S.countries = S.config.countries; } catch { S.config = { minAge: 16 }; }
   await refreshMe();
+  // Opened from a notification of another account on this phone: switch to that account first.
+  const asId = Number(new URLSearchParams(location.search).get('as'));
+  if (asId) { history.replaceState(null, '', '/' + location.hash); if (S.me && S.me.id !== asId) { try { await api('/api/accounts/switch', { method: 'POST', body: { userId: asId } }); await refreshMe(); } catch {} } }
   if (S.me) syncConsent();
   await render();
   cookieBanner();

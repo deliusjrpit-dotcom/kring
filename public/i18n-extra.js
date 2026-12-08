@@ -247,3 +247,12 @@
     hide_ai: 'AI-gemaakte posts verbergen', hide_ai_sub: 'Posts die als AI-gemaakt gemarkeerd of herkend zijn, zie je niet meer in je feeds', less_politics: 'Minder politiek', less_politics_sub: 'Politieke posts van mensen die je niet volgt komen niet op Voor jou',
     account_type: 'Soort account', account_type_sub: 'Wordt als label naast je naam getoond', acct_person: 'Persoon', acct_business: 'Bedrijf', acct_political: 'Politiek' });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { acc_switch: 'Switch account', acc_switch_sub: 'Up to 4 accounts on this device', acc_add: 'Add account', acc_add_sub: '{n} of {max} used', acc_full: 'You can have up to {n} accounts on this device', acc_switched: 'Now using @{u}', acc_adding: 'Log in or sign up with another account. Your current account stays logged in.',
+    err_max_accounts: 'You already have 4 accounts on this device. Log out of one first.',
+    ins_title: 'Anonymous insights', ins_text: 'Only groups of at least {n} adults who allowed statistics. Nothing here points to one person, so this is what you may sell or share.', ins_none: 'No group has {n} people yet ({c} adults allowed statistics).' });
+  Object.assign(I.nl, { acc_switch: 'Wissel van account', acc_switch_sub: 'Tot 4 accounts op dit apparaat', acc_add: 'Account toevoegen', acc_add_sub: '{n} van {max} gebruikt', acc_full: 'Je kunt maximaal {n} accounts op dit apparaat hebben', acc_switched: 'Je gebruikt nu @{u}', acc_adding: 'Log in of maak een account aan met een ander account. Je huidige account blijft ingelogd.',
+    err_max_accounts: 'Je hebt al 4 accounts op dit apparaat. Log er eerst één uit.',
+    ins_title: 'Anonieme inzichten', ins_text: 'Alleen groepen van minstens {n} volwassenen die statistieken toestaan. Niks hiervan wijst naar één persoon, dus dit mag je verkopen of delen.', ins_none: 'Nog geen groep heeft {n} mensen ({c} volwassenen staan statistieken toe).' });
+})();
