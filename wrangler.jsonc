@@ -1,0 +1,30 @@
+// Kring on Cloudflare Workers (free plan).
+// Data: SQLite Durable Objects in the EU jurisdiction (database + photos/videos). Static app files: public/.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kring",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/media/*", "/ad/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "KRING", "class_name": "Kring" },
+      { "name": "MEDIA", "class_name": "MediaStore" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Kring", "MediaStore"] }],
+  "ai": { "binding": "AI" },
+  "triggers": { "crons": ["17 7 * * *"] },
+  "rules": [{ "type": "Text", "globs": ["**/*.txt"], "fallthrough": true }],
+  "vars": {
+    "CONTACT_EMAIL": "",
+    "OWNER_EMAIL": ""
+  },
+  "observability": { "enabled": true }
+}

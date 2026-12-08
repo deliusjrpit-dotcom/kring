@@ -5,3 +5,6 @@ __pycache__
 ai/models
 cloudflared.exe
 *.zip
+wrangler.local.jsonc
+.wrangler/
+.dev.vars

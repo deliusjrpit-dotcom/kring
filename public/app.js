@@ -502,6 +502,31 @@ async function loadMoments() {
 }
 
 // ---------------------------------------------------------------- moments viewer
+// Album recap: a full-screen slideshow with a Kring Sound, made in the browser.
+function playRecap(r) {
+  const v = $('#viewer'); let i = -1, timer = null;
+  document.body.style.overflow = 'hidden'; v.hidden = false;
+  v.innerHTML = `<div class="mv-bars">${r.items.map(() => '<i><b></b></i>').join('')}</div>
+    <div class="mv-head"><b style="color:#fff">${esc(r.title)}</b><span class="grow"></span>${r.sound ? `<span class="small" style="color:#fff;opacity:.8">♪ ${esc(r.sound.title)}</span>` : ''}<button class="ib" data-rc="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
+    <div class="mv-media recap-stage" id="rcs"><div class="recap-title"><svg><use href="#logo"/></svg><b>${esc(r.title)}</b></div></div>
+    ${r.sound ? `<audio id="rca" src="${esc(r.sound.url)}" loop></audio>` : ''}`;
+  const audio = $('#rca'); audio?.play().catch(() => {});
+  const close = () => { clearTimeout(timer); audio?.pause(); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; };
+  const next = () => {
+    i++;
+    if (i >= r.items.length) return close();
+    const it = r.items[i];
+    const img = document.createElement('img'); img.src = it.src; img.alt = ''; img.className = 'kb kb' + (i % 4);
+    const stage = $('#rcs'); if (!stage) return;
+    stage.appendChild(img);
+    requestAnimationFrame(() => img.classList.add('in'));
+    setTimeout(() => { while (stage.children.length > 2) stage.removeChild(stage.firstChild); }, 900);
+    const bar = v.querySelector(`.mv-bars i:nth-child(${i + 1}) b`); if (bar) { bar.style.transition = 'width 2600ms linear'; requestAnimationFrame(() => { bar.style.width = '100%'; }); }
+    timer = setTimeout(next, 2600);
+  };
+  timer = setTimeout(next, 1400);
+  v.onclick = (e) => { if (e.target.closest('[data-rc=close]')) close(); };
+}
 let mv = null;
 function closeViewer() { if (!mv) return; clearTimeout(mv.timer); mv = null; const v = $('#viewer'); v.hidden = true; v.innerHTML = ''; document.body.style.overflow = ''; loadMoments(); }
 function openMoments(uid) {
@@ -588,10 +613,10 @@ route(/^\/(?:spins|reels)$/, async () => {
     for (const en of ents) {
       const v = en.target.querySelector('video'); if (!v) continue;
       if (en.isIntersecting && en.intersectionRatio > 0.7) {
-        v.muted = S.muted; v.preload = 'auto'; v.play().catch(() => { v.muted = true; S.muted = true; v.play().catch(() => {}); });
+        v.preload = 'auto'; reelSound(en.target, false); v.play().then(() => reelSound(en.target, true)).catch(() => { v.muted = true; S.muted = true; v.play().catch(() => {}); });
         const nextV = en.target.nextElementSibling?.querySelector('video'); if (nextV) nextV.preload = 'auto';
         if (en.target === box.lastElementChild?.previousElementSibling || en.target === box.lastElementChild) load();
-      } else { v.pause(); }
+      } else { v.pause(); reelSound(en.target, false); }
     }
   }, { root: box, threshold: [0, 0.7] });
   const load = async () => {
@@ -610,12 +635,23 @@ route(/^\/(?:spins|reels)$/, async () => {
   await load();
   const keys = (e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); box.scrollBy({ top: (e.key === 'ArrowDown' ? 1 : -1) * box.clientHeight, behavior: 'smooth' }); } };
   addEventListener('keydown', keys);
-  return () => { io.disconnect(); removeEventListener('keydown', keys); $$('video', box).forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); }); };
+  return () => { io.disconnect(); removeEventListener('keydown', keys); $$('audio', box).forEach((a) => a.pause()); $$('video', box).forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); }); };
 });
+// Kring Sounds play along with the spin (the video's own sound only if the creator kept it).
+function reelSound(el, play) {
+  const v = el.querySelector('video'), a = el.querySelector('audio[data-snd]');
+  if (!v) return;
+  v.muted = S.muted || (!!a && el.dataset.keep !== '1');
+  if (!a) return;
+  a.muted = S.muted;
+  if (play) { a.play().catch(() => {}); } else a.pause();
+}
 function reelHTML(p) {
   const u = p.user;
-  return `<section class="reel" data-reel="${p.id}">
-    <video src="${esc(p.media)}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted ? 'muted' : ''}></video>
+  const snd = p.music?.type === 'sound' && p.music.url;
+  return `<section class="reel" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''}>
+    <video src="${esc(p.media)}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
+    ${snd ? `<audio data-snd src="${esc(p.music.url)}" loop preload="none"></audio>` : ''}
     <div class="tap-hint">${ic('i-play')}</div>${ic('i-heart-f', 'pop')}<div class="shade"></div>
     <div class="reel-info">
       <div class="row"><a href="#/u/${esc(u.username)}">${av(u, 34)}</a><a href="#/u/${esc(u.username)}" style="color:#fff">${nameTag(u)}</a>${u.id !== S.me.id && p.follow !== 'accepted' ? followBtn(u.id, p.follow, 'btn').replace('blue', '') : ''}</div>
@@ -652,11 +688,11 @@ function bindReel(el) {
   let tm = null;
   el.addEventListener('click', (e) => {
     if (e.target.closest('button,a')) {
-      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; $$('.reel video').forEach((x) => { x.muted = S.muted; }); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
+      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; $$('.reel').forEach((r) => reelSound(r, !r.querySelector('video')?.paused)); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
       return;
     }
     if (tm) { clearTimeout(tm); tm = null; heartPop(el); likeOnly(Number(el.dataset.reel)); return; }
-    tm = setTimeout(() => { tm = null; const h = el.querySelector('.tap-hint'); if (v.paused) { v.play(); h.classList.remove('show'); } else { v.pause(); h.classList.add('show'); } }, 280);
+    tm = setTimeout(() => { tm = null; const h = el.querySelector('.tap-hint'); if (v.paused) { v.play(); reelSound(el, true); h.classList.remove('show'); } else { v.pause(); reelSound(el, false); h.classList.add('show'); } }, 280);
   });
   el.querySelector('.cap')?.addEventListener('click', (e) => { if (!e.target.closest('a')) { e.stopPropagation(); e.currentTarget.classList.toggle('open'); } });
 }
@@ -693,10 +729,15 @@ route(/^\/create$/, async () => {
   const choose = async (f) => {
     if (!/^(image|video)\//.test(f.type)) return toast(t('err_bad_image'));
     draft.isVideo = f.type.startsWith('video/');
-    const online = /trycloudflare\.com$/.test(location.hostname); // the free tunnel allows max 100 MB per upload
-    if (draft.isVideo && f.size > (online ? 95 : 300) * 1024 * 1024) return toast(t(online ? 'err_file_too_big_online' : 'err_file_too_big'));
-    draft.file = f;
-    if (!draft.isVideo) { try { draft.blob = await shrink(f, 2048); } catch { draft.blob = f; } }
+    if (draft.isVideo && f.size > (S.me.plus ? 95 : 60) * 1024 * 1024) return toast(t('err_file_too_big'));
+    draft.file = f; draft.meta = null;
+    if (draft.isVideo) {
+      toast(t('processing'));
+      try { draft.meta = await videoMeta(f); } catch { return toast(t('err_bad_video')); }
+      if (draft.meta.duration > (S.me.plus ? 180 : 90) + 1) return toast(t('err_video_too_long'));
+    } else {
+      try { draft.blob = await shrink(f, 2048); } catch { return toast(t('err_bad_image')); }
+    }
     stepDetails();
   };
   const optRow = (k, icon, title, value) => `<button class="opt-row" data-o="${k}"><span class="ic">${ic(icon)}</span><span class="grow"><b>${title}</b><small>${value}</small></span>${ic('i-back', 'i')}</button>`;
@@ -751,9 +792,14 @@ route(/^\/create$/, async () => {
     if (draft.country) fd.append('country', draft.country); if (draft.unlockAt && draft.kind === 'post') fd.append('unlockAt', draft.unlockAt);
     if (draft.music) fd.append('music', JSON.stringify(draft.music)); if (draft.keepOriginal) fd.append('keepOriginal', '1'); if (draft.aiGenerated) fd.append('aiGenerated', '1');
     fd.append('file', draft.blob || draft.file, draft.isVideo ? draft.file.name : 'photo.jpg');
+    if (draft.isVideo && draft.meta) {
+      fd.append('duration', draft.meta.duration); fd.append('width', draft.meta.width); fd.append('height', draft.meta.height);
+      if (draft.meta.thumb) fd.append('thumb', draft.meta.thumb, 'thumb.jpg');
+      for (const fr of draft.meta.frames) fd.append('frames', fr, 'frame.jpg');
+    } else { const fr = await frameOf(draft.blob); if (fr) fd.append('frames', fr, 'frame.jpg'); }
     try {
       const r = await upload('/api/posts', fd, (f) => { $('#bar i').style.width = Math.round(f * 100) + '%'; btn.textContent = f < 1 ? t('uploading', { p: Math.round(f * 100) }) : t('processing'); });
-      toast(draft.isVideo ? t('reel_processing_toast') : r.post.status === 'hidden' ? t('post_hidden_toast') : t('posted_toast'));
+      toast(r.post.status === 'hidden' ? t('post_hidden_toast') : t('posted_toast'));
       go(draft.albumId ? '/albums/' + draft.albumId : draft.kind === 'moment' ? '/' : '/u/' + S.me.username);
     } catch (e) { toast(errText(e)); btn.disabled = false; btn.textContent = t('share'); $('#bar').hidden = true; }
   };
@@ -802,6 +848,41 @@ async function shrink(file, max) {
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('blob'))), 'image/jpeg', 0.9));
+}
+// A small copy (max 512 px) that AI Guardian checks, so the full photo never has to leave the EU storage.
+async function frameOf(blob) { try { return await shrink(blob, 512); } catch { return null; } }
+// Videos are checked in the browser: size, length, a cover image and three small frames for AI Guardian.
+function videoMeta(file) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const url = URL.createObjectURL(file);
+    const fail = () => { clearTimeout(to); URL.revokeObjectURL(url); reject(new Error('bad_video')); };
+    const to = setTimeout(fail, 20000);
+    const grab = (time, max) => new Promise((res) => {
+      v.onseeked = () => {
+        v.onseeked = null;
+        const k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight));
+        const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        c.toBlob((b) => res(b), 'image/jpeg', 0.82);
+      };
+      v.currentTime = Math.max(0.05, time);
+    });
+    v.onerror = fail;
+    v.onloadeddata = async () => {
+      if (!v.videoWidth) return fail();
+      const d = isFinite(v.duration) ? v.duration : 0;
+      try {
+        const thumb = await grab(Math.min(1, d / 3), 720);
+        const frames = [];
+        for (const f of [0.15, 0.5, 0.85]) frames.push(await grab(d * f, 512));
+        clearTimeout(to); URL.revokeObjectURL(url);
+        resolve({ duration: d, width: v.videoWidth, height: v.videoHeight, thumb, frames: frames.filter(Boolean) });
+      } catch { fail(); }
+    };
+    v.src = url; v.load();
+  });
 }
 // Music picker: Spotify (link or search) and, for videos, Kring Sounds that get mixed into the spin.
 async function musicSheet({ sounds = false, current = null, keepOriginal = false, title } = {}, onPick) {
@@ -1044,11 +1125,11 @@ route(/^\/albums\/(\d+)$/, async (id) => {
   $('#view h1').textContent = a.title;
   $('#alv').innerHTML = `<div class="pad"><div class="row" style="margin-bottom:10px">${d.members.slice(0, 6).map((m) => av(m, 30)).join('')}<span class="muted small">${t('n_members', { n: d.members.length })}</span></div>
       <div class="card" style="margin:0 0 12px"><div class="row"><div class="grow"><small class="muted">${t('album_code')}</small><div style="font-size:24px;font-weight:800;letter-spacing:.18em">${esc(a.code)}</div></div><button class="btn sm" id="cc">${t('copy')}</button></div><small class="muted">${t('album_code_hint')}</small></div>
-      <div class="row wrap"><a class="btn primary grow" href="#/create?album=${a.id}">${ic('i-plus')}${t('add_to_album')}</a><button class="btn grow" id="rc" ${a.recapStatus === 'processing' ? 'disabled' : ''}>${ic('i-reels')}${a.recapStatus === 'processing' ? t('recap_busy') : t('make_recap')}</button></div></div>
+      <div class="row wrap"><a class="btn primary grow" href="#/create?album=${a.id}">${ic('i-plus')}${t('add_to_album')}</a><button class="btn grow" id="rc">${ic('i-play')}${t('make_recap')}</button></div></div>
     ${d.posts.length ? `<div class="grid3">${d.posts.map(gridCell).join('')}</div>` : empty('i-album', t('album_empty'), t('album_empty_text'))}
     <div class="pad"><button class="btn danger block" id="al">${a.mine ? t('delete_album') : t('leave_album')}</button></div>`;
   $('#cc').onclick = async () => { try { await navigator.clipboard.writeText(a.code); toast(t('copied')); } catch { toast(a.code); } };
-  $('#rc').onclick = async () => { try { await api(`/api/albums/${a.id}/recap`, { method: 'POST' }); toast(t('recap_started')); render(); } catch (e) { toast(errText(e)); } };
+  $('#rc').onclick = async () => { try { playRecap(await api(`/api/albums/${a.id}/recap`)); } catch (e) { toast(errText(e)); } };
   $('#al').onclick = async () => { if (await confirmSheet(a.mine ? t('delete_album') : t('leave_album'), a.mine ? t('delete_album_q') : t('leave_album_q'), a.mine ? t('delete') : t('leave'))) { await api('/api/albums/' + a.id, { method: 'DELETE' }); go('/albums'); } };
 });
 
@@ -1079,6 +1160,8 @@ route(/^\/settings$/, async () => {
     ${li('#/legal/terms', 'i-shield', t('terms'))}
     <div class="sect">${t('security')}</div>
     ${li('#/settings/password', 'i-lock', t('change_password'))}
+    ${li('#/settings/recovery', 'i-shield', t('recovery_title'), me.recoveryEmail || me.phone ? t('recovery_set') : t('recovery_missing'))}
+    ${li('#/settings/data', 'i-globe', t('hosting_title'), t('hosting_sub'))}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
@@ -1107,14 +1190,14 @@ route(/^\/settings\/edit$/, async () => {
   $('#avf').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     const out = await cropImage(f, { shape: 'circle', outW: 480, outH: 480 }); if (!out) return;
-    const fd = new FormData(); fd.append('file', out, 'avatar.jpg');
+    const fd = new FormData(); fd.append('file', out, 'avatar.jpg'); const fr = await frameOf(out); if (fr) fd.append('frames', fr, 'frame.jpg');
     toast(t('ai_checking'));
     try { const r = await upload('/api/me/avatar', fd); S.me.avatar = r.avatar; $('#avp').innerHTML = av(S.me, 76); toast(t('saved_settings')); } catch (err) { toast(errText(err)); }
   };
   $('#bnf').onchange = async (e) => {
     const f = e.target.files[0]; e.target.value = ''; if (!f) return;
     const out = await cropImage(f, { shape: 'banner', outW: 1500, outH: 500 }); if (!out) return;
-    const fd = new FormData(); fd.append('file', out, 'banner.jpg');
+    const fd = new FormData(); fd.append('file', out, 'banner.jpg'); const fr = await frameOf(out); if (fr) fd.append('frames', fr, 'frame.jpg');
     toast(t('ai_checking'));
     try { const r = await upload('/api/me/banner', fd); S.me.banner = r.banner; render(); toast(t('saved_settings')); } catch (err) { toast(errText(err)); }
   };
@@ -1153,6 +1236,23 @@ route(/^\/settings\/blocked$/, async () => {
   const { users } = await api('/api/blocked');
   $('#bv').innerHTML = users.length ? `<div class="list">${users.map((u) => `<div class="li">${av(u, 40)}<div class="t">${nameTag(u)}</div><button class="btn sm" data-ub="${u.id}">${t('unblock')}</button></div>`).join('')}</div>` : empty('i-shield', t('no_blocked'), '');
   $('#bv').onclick = async (e) => { const b = e.target.closest('[data-ub]'); if (b) { await api(`/api/users/${b.dataset.ub}/block`, { method: 'DELETE' }); b.closest('.li').remove(); } };
+});
+route(/^\/settings\/recovery$/, async () => {
+  const me = S.me;
+  shell(topbar(t('recovery_title')) + `<div class="pad"><p class="muted" style="margin-top:0">${t('recovery_tip')}</p>
+    <label class="field"><span>${t('recovery_email')}</span><input class="input" type="email" id="re" value="${esc(me.recoveryEmail || '')}" placeholder="naam@proton.me"></label>
+    <p class="hint">${t('recovery_email_hint')}</p>
+    <label class="field"><span>${t('phone')}</span><input class="input" type="tel" id="ph" value="${esc(me.phone || '')}" placeholder="+31 6 12345678"></label>
+    <p class="hint">${t('phone_hint')}</p>
+    <div class="err" id="err"></div><button class="btn primary block" id="go">${t('save_btn')}</button></div>`);
+  $('#go').onclick = async () => {
+    try { await api('/api/me', { method: 'PATCH', body: { recoveryEmail: $('#re').value, phone: $('#ph').value } }); await refreshMe(); toast(t('saved_settings')); go('/settings'); }
+    catch (e) { $('#err').textContent = errText(e); }
+  };
+});
+route(/^\/settings\/data$/, async () => {
+  try { S.config = await api('/api/config'); } catch {}
+  shell(topbar(t('hosting_title')) + `<div class="pad">${hostingNote(true)}</div>`);
 });
 route(/^\/settings\/password$/, async () => {
   shell(topbar(t('change_password')) + `<div class="pad"><label class="field"><span>${t('current_password')}</span><input class="input" type="password" id="cp" autocomplete="current-password"></label>
@@ -1311,7 +1411,7 @@ async function hqUsers(box) {
   box.innerHTML = `${owner ? `<div class="pad" style="padding-bottom:0"><button class="btn sm danger" id="rmai">${ic('i-bot')}${t('remove_ai_users')}</button></div>` : ''}<div class="pad row wrap"><input class="input grow" id="uq" type="search" value="${esc(q)}" placeholder="${t('search_users')}"><select class="input" id="uf" style="width:auto">${['', 'banned', 'staff', 'verified'].map((f) => `<option value="${f}" ${filter === f ? 'selected' : ''}>${t('filter_' + (f || 'all'))}</option>`).join('')}</select></div><div id="ul"><div class="spin"></div></div>`;
   const { users } = await api(`/api/admin/users?q=${encodeURIComponent(q)}&filter=${filter}`);
   $('#ul').innerHTML = users.map((u) => `<div class="card"><div class="row">${av(u, 44)}<div class="grow"><a href="#/u/${esc(u.username)}">${nameTag(u)}</a>
-      <div class="muted small">${esc(u.displayName)}${u.email ? ' · ' + esc(u.email) : ''} · ${t('age_n', { n: u.age })} · ${t('joined', { d: dateStr(u.createdAt) })}</div>
+      <div class="muted small">${esc(u.displayName)}${u.email ? ' · ' + esc(u.email) : ''} · ${t('age_n', { n: u.age })} · ${t('joined', { d: dateStr(u.createdAt) })}</div>${u.recoveryEmail || u.phone ? `<div class="muted small">${ic('i-shield')} ${t('recovery_title')}: ${esc([u.recoveryEmail, u.phone].filter(Boolean).join(' · '))}</div>` : ''}
       <div class="row wrap" style="gap:6px;margin-top:4px">${u.role !== 'user' ? `<span class="chip brand">${t('role_' + u.role)}</span>` : ''}${u.banned ? `<span class="chip" style="color:var(--danger)">${u.banned.permanent ? t('banned_perm') : t('banned_until', { d: dateStr(u.banned.until) })}</span>` : ''}${u.warnings ? `<span class="chip">${t('n_warnings', { n: u.warnings })}</span>` : ''}${u.strikes ? `<span class="chip">${t('n_strikes', { n: u.strikes })}</span>` : ''}${u.plus ? '<span class="plus-tag">K+</span>' : ''}</div></div></div>
     ${u.banned?.reason ? `<div class="report-ai">${ic('i-hq')}<span>${esc(u.banned.reason)}</span></div>` : ''}
     ${u.role === 'owner' || (u.role === 'mod' && !owner) || u.id === S.me.id ? '' : `<div class="acts-row">
@@ -1372,6 +1472,8 @@ async function hqSounds(box) {
     if (e.target.closest('#sgo')) {
       const f = $('#sf').files[0]; if (!f || !$('#st').value.trim()) return toast(t('err_bad_request'));
       const fd = new FormData(); fd.append('title', $('#st').value); fd.append('artist', $('#sa').value); fd.append('license', $('#sli').value); fd.append('file', f);
+      const dur = await new Promise((res) => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => res(a.duration || 0); a.onerror = () => res(0); a.src = URL.createObjectURL(f); });
+      fd.append('duration', dur);
       try { await upload('/api/admin/sounds', fd); toast(t('done')); hqSounds(box); } catch (err) { toast(errText(err)); }
     }
   };
@@ -1420,7 +1522,10 @@ async function hqAds(box) {
     const f = $('#adf').files[0]; if (!f || !$('#adv').value.trim()) return toast(t('ad_missing'));
     const fd = new FormData();
     for (const [k, id] of [['advertiser', '#adv'], ['caption', '#adt'], ['link', '#adl'], ['cta', '#adc'], ['countries', '#adco'], ['langs', '#adla'], ['placement', '#adp']]) fd.append(k, $(id).value);
-    fd.append('startAt', day('#ads')); fd.append('endAt', day('#ade')); fd.append('file', f);
+    fd.append('startAt', day('#ads')); fd.append('endAt', day('#ade'));
+    if (f.type.startsWith('video/')) {
+      try { const m = await videoMeta(f); fd.append('file', f); fd.append('width', m.width); fd.append('height', m.height); if (m.thumb) fd.append('thumb', m.thumb, 'thumb.jpg'); } catch { return toast(t('err_bad_video')); }
+    } else { try { fd.append('file', await shrink(f, 2048), 'ad.jpg'); } catch { return toast(t('err_bad_image')); } }
     $('#adbar').hidden = false; $('#adgo').disabled = true;
     try { await upload('/api/admin/ads', fd, (p) => { $('#adbar i').style.width = p * 100 + '%'; }); toast(t('done')); hqAds(box); } catch (e) { toast(errText(e)); $('#adgo').disabled = false; }
   };
@@ -1492,6 +1597,11 @@ function authView(mode) {
         <label class="field"><span>${t('birthday')}</span><input class="input" type="date" id="sb" max="${max.toISOString().slice(0, 10)}" required></label>
         <p class="hint">${t('birthday_hint', { n: S.config?.minAge || 16 })}</p>
         <label class="field"><span>${t('country')}</span><select class="input" id="sc"><option value="">—</option>${countryOptions(guessCountry())}</select></label>
+        <details class="recovery-box"><summary>${ic('i-shield')} ${t('recovery_title')} <small class="muted">(${t('recommended')})</small></summary>
+          <p class="hint">${t('recovery_tip')}</p>
+          <label class="field"><span>${t('recovery_email')}</span><input class="input" type="email" id="sre" placeholder="naam@proton.me" autocomplete="off"></label>
+          <label class="field"><span>${t('phone')}</span><input class="input" type="tel" id="sph" placeholder="+31 6 12345678" autocomplete="tel"></label></details>
+        ${hostingNote()}
         <label class="row" style="align-items:flex-start;margin:6px 0 14px;gap:10px"><input type="checkbox" id="st" required style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('accept_terms_html').replace('{rules}', `<a href="#/legal/rules" style="color:var(--blue)">${t('community_rules')}</a>`).replace('{terms}', `<a href="#/legal/terms" style="color:var(--blue)">${t('terms')}</a>`).replace('{privacy}', `<a href="#/legal/privacy" style="color:var(--blue)">${t('privacy_policy')}</a>`)}</span></label>
         <div class="pow" id="pow"><i></i><span>${t('bot_check_running')}</span></div>
         <div class="err" id="err"></div><button class="btn primary block" id="sgo">${t('signup')}</button></form>
@@ -1503,7 +1613,7 @@ function authView(mode) {
       try {
         const pow = await powP;
         const consent = LS.get('kring-consent', null);
-        await api('/api/signup', { method: 'POST', body: { email: $('#se').value, displayName: $('#sd').value, username: $('#su').value, password: $('#sp').value, birthdate: $('#sb').value, country: $('#sc').value, lang: S.lang, acceptTerms: $('#st').checked, pow, consent: consent || {} } });
+        await api('/api/signup', { method: 'POST', body: { email: $('#se').value, displayName: $('#sd').value, username: $('#su').value, password: $('#sp').value, birthdate: $('#sb').value, country: $('#sc').value, lang: S.lang, acceptTerms: $('#st').checked, pow, consent: consent || {}, recoveryEmail: $('#sre').value, phone: $('#sph').value } });
         await refreshMe(); go('/'); render(); toast(t('welcome_toast'));
       } catch (err) { $('#err').textContent = errText(err); $('#sgo').disabled = false; if (err.code === 'bot_check') location.reload(); }
     };
@@ -1526,6 +1636,16 @@ async function mastodonFinish(token) {
     try { await api('/api/auth/mastodon/finish', { method: 'POST', body: { t: token, displayName: $('#md').value, username: $('#mu').value, birthdate: $('#mb').value, country: $('#mc').value, lang: S.lang, acceptTerms: $('#mt').checked } }); await refreshMe(); go('/'); render(); toast(t('welcome_toast')); }
     catch (err) { $('#err').textContent = errText(err); }
   };
+}
+// "Where is my data?" – shown at sign-up and in Settings.
+function hostingNote(full = false) {
+  const h = S.config?.hosting; if (!h) return '';
+  const pct = Math.min(100, Math.round((h.users / h.goal) * 100));
+  return `<div class="eu-note"><div class="row" style="gap:8px"><span class="eu-flag">🇪🇺</span><b>${t('hosting_title')}</b></div>
+    <p>${t('hosting_text')}</p>
+    <div class="eu-bar"><i style="width:${pct}%"></i></div>
+    <p class="small muted" style="margin:4px 0 0">${t('hosting_progress', { n: Math.min(h.users, h.goal), goal: h.goal })}</p>
+    ${full ? `<p class="small">${t('hosting_more')}</p>` : `<a class="small" href="#/legal/privacy" style="color:var(--blue)">${t('hosting_link')}</a>`}</div>`;
 }
 function guessCountry() {
   try { const r = new Intl.Locale(navigator.language).maximize().region; return r ? r.toLowerCase() : ''; } catch { return ''; }

@@ -1,6 +1,6 @@
 // Kring service worker: makes the app installable and loads the app shell fast. API calls and media are never cached here.
-const CACHE = 'kring-shell-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/i18n.js', '/i18n-nl.js', '/i18n-world.js', '/legal.js', '/icon.svg', '/icon-192.png'];
+const CACHE = 'kring-shell-v2';
+const SHELL = ['/', '/style.css', '/app.js', '/i18n.js', '/i18n-nl.js', '/i18n-world.js', '/i18n-extra.js', '/legal.js', '/icon.svg', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

@@ -1,0 +1,210 @@
+{
+ "photos": {
+  "img/lena-1.jpg": {
+   "file": "seed/lena-1.jpg",
+   "w": 512,
+   "h": 512
+  },
+  "img/lena-2.jpg": {
+   "file": "seed/lena-2.jpg",
+   "w": 752,
+   "h": 512
+  },
+  "img/lena-3.jpg": {
+   "file": "seed/lena-3.jpg",
+   "w": 767,
+   "h": 512
+  },
+  "img/lena-4.jpg": {
+   "file": "seed/lena-4.jpg",
+   "w": 512,
+   "h": 640
+  },
+  "img/lena-m.jpg": {
+   "file": "seed/lena-m.jpg",
+   "w": 512,
+   "h": 640
+  },
+  "img/lena-av.jpg": {
+   "file": "seed/lena-av.jpg"
+  },
+  "banner:img/lena-5.jpg": {
+   "file": "seed/banner-lena-5.jpg"
+  },
+  "img/mateo-1.jpg": {
+   "file": "seed/mateo-1.jpg",
+   "w": 717,
+   "h": 512
+  },
+  "img/mateo-2.jpg": {
+   "file": "seed/mateo-2.jpg",
+   "w": 719,
+   "h": 512
+  },
+  "img/mateo-3.jpg": {
+   "file": "seed/mateo-3.jpg",
+   "w": 768,
+   "h": 512
+  },
+  "img/mateo-4.jpg": {
+   "file": "seed/mateo-4.jpg",
+   "w": 768,
+   "h": 512
+  },
+  "img/mateo-m.jpg": {
+   "file": "seed/mateo-m.jpg",
+   "w": 767,
+   "h": 512
+  },
+  "img/mateo-av.jpg": {
+   "file": "seed/mateo-av.jpg"
+  },
+  "banner:img/mateo-5.jpg": {
+   "file": "seed/banner-mateo-5.jpg"
+  },
+  "img/sanne-1.jpg": {
+   "file": "seed/sanne-1.jpg",
+   "w": 912,
+   "h": 512
+  },
+  "img/sanne-2.jpg": {
+   "file": "seed/sanne-2.jpg",
+   "w": 512,
+   "h": 768
+  },
+  "img/sanne-3.jpg": {
+   "file": "seed/sanne-3.jpg",
+   "w": 811,
+   "h": 512
+  },
+  "img/sanne-5.jpg": {
+   "file": "seed/sanne-5.jpg",
+   "w": 512,
+   "h": 640
+  },
+  "img/sanne-m.jpg": {
+   "file": "seed/sanne-m.jpg",
+   "w": 768,
+   "h": 512
+  },
+  "img/sanne-av.jpg": {
+   "file": "seed/sanne-av.jpg"
+  },
+  "banner:img/sanne-4.jpg": {
+   "file": "seed/banner-sanne-4.jpg"
+  },
+  "img/yuki-1.jpg": {
+   "file": "seed/yuki-1.jpg",
+   "w": 512,
+   "h": 684
+  },
+  "img/yuki-2.jpg": {
+   "file": "seed/yuki-2.jpg",
+   "w": 768,
+   "h": 512
+  },
+  "img/yuki-3.jpg": {
+   "file": "seed/yuki-3.jpg",
+   "w": 512,
+   "h": 684
+  },
+  "img/yuki-4.jpg": {
+   "file": "seed/yuki-4.jpg",
+   "w": 902,
+   "h": 512
+  },
+  "img/yuki-m.jpg": {
+   "file": "seed/yuki-m.jpg",
+   "w": 512,
+   "h": 768
+  },
+  "img/yuki-av.jpg": {
+   "file": "seed/yuki-av.jpg"
+  },
+  "banner:img/yuki-5.jpg": {
+   "file": "seed/banner-yuki-5.jpg"
+  },
+  "img/omar-1.jpg": {
+   "file": "seed/omar-1.jpg",
+   "w": 768,
+   "h": 512
+  },
+  "img/omar-2.jpg": {
+   "file": "seed/omar-2.jpg",
+   "w": 767,
+   "h": 512
+  },
+  "img/omar-3.jpg": {
+   "file": "seed/omar-3.jpg",
+   "w": 816,
+   "h": 512
+  },
+  "img/omar-4.jpg": {
+   "file": "seed/omar-4.jpg",
+   "w": 769,
+   "h": 512
+  },
+  "img/omar-m.jpg": {
+   "file": "seed/omar-m.jpg",
+   "w": 769,
+   "h": 512
+  },
+  "img/omar-av.jpg": {
+   "file": "seed/omar-av.jpg"
+  },
+  "banner:img/omar-5.jpg": {
+   "file": "seed/banner-omar-5.jpg"
+  }
+ },
+ "spins": {
+  "spins/lena.mp4": {
+   "file": "seed/lena.mp4",
+   "thumb": "seed/lena-thumb.jpg",
+   "w": 720,
+   "h": 1280,
+   "duration": 10.5
+  },
+  "spins/mateo.mp4": {
+   "file": "seed/mateo.mp4",
+   "thumb": "seed/mateo-thumb.jpg",
+   "w": 720,
+   "h": 1280,
+   "duration": 10.5
+  },
+  "spins/sanne.mp4": {
+   "file": "seed/sanne.mp4",
+   "thumb": "seed/sanne-thumb.jpg",
+   "w": 720,
+   "h": 1280,
+   "duration": 10.5
+  },
+  "spins/yuki.mp4": {
+   "file": "seed/yuki.mp4",
+   "thumb": "seed/yuki-thumb.jpg",
+   "w": 720,
+   "h": 1280,
+   "duration": 10.5
+  },
+  "spins/omar.mp4": {
+   "file": "seed/omar.mp4",
+   "thumb": "seed/omar-thumb.jpg",
+   "w": 720,
+   "h": 1280,
+   "duration": 10.5
+  }
+ },
+ "sounds": {
+  "sounds/golden-hour.m4a": {
+   "file": "seed/golden-hour.m4a",
+   "duration": 36
+  },
+  "sounds/night-drive.m4a": {
+   "file": "seed/night-drive.m4a",
+   "duration": 28.8
+  },
+  "sounds/sunny-day.m4a": {
+   "file": "seed/sunny-day.m4a",
+   "duration": 28.5
+  }
+ }
+}

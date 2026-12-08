@@ -1,4 +1,23 @@
-# Kring – stappenplan
+# Kring
+
+> **Nu online via Cloudflare (gratis, 24/7).** Zie hieronder *Online zetten met Cloudflare*. De oude manieren (eigen laptop, Docker, Oracle) werken nog steeds.
+
+## Online zetten met Cloudflare (aanbevolen)
+
+Kring draait als Cloudflare Worker met Durable Objects (SQLite). **Alle gegevens (database, foto's, video's) staan in de EU-jurisdictie**; niets wordt in Amerika opgeslagen. Vanaf 100 gebruikers verhuist Kring naar volledig Europese hosting (de Node-versie in `server.js` draait op elke Europese server).
+
+1. Maak een gratis account op dash.cloudflare.com.
+2. Ga naar **Workers & Pages → Create → Import a repository** en kies de GitHub-repo `kring`.
+3. Laat build-instellingen op standaard staan (deploy command: `npx wrangler deploy`) en klik **Deploy**.
+4. Open de link (`https://kring.<jouw-naam>.workers.dev`) en maak als eerste je account: dat wordt het eigenaarsaccount.
+
+Instellingen (optioneel, in Cloudflare onder Settings → Variables): `CONTACT_EMAIL`, `OWNER_EMAIL`, `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `AI_MODERATION=off`, `AI_TEAM=off`, `AI_URL` (eigen Europese AI-server), `LLM_URL` (eigen Ollama).
+
+Lokaal testen: `npx wrangler dev -c wrangler.local.jsonc` (met `EU=off` in `.dev.vars`).
+
+Beperkingen van het gratis plan: video's max 60 MB / 90 sec, opslag ±5 GB in totaal, 100.000 verzoeken per dag.
+
+ – stappenplan
 
 Kring is jouw eigen Europese foto- en spins-app. Hij draait op je eigen computer of server, zonder Amerikaanse diensten. Dit stappenplan legt uit hoe je hem gratis aan de praat krijgt.
 
