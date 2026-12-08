@@ -591,3 +591,13 @@ iframe.spotify{width:100%;border:0;border-radius:12px;display:block}
 .stk-tools .stk-add { position: static; }
 .big-text { font-size: 22px; font-weight: 800; min-height: 90px; }
 code.secret { display: block; padding: 10px; border-radius: 10px; background: var(--bg2, rgba(127,127,127,.1)); font-size: 15px; letter-spacing: 1px; margin: 6px 0; word-break: break-all; }
+.nudge { display: flex; align-items: center; gap: 12px; margin: 10px 16px 4px; padding: 12px 14px; border-radius: 16px; background: linear-gradient(135deg, #ff2e6318, #ffb02e22); border: 1px solid #ff2e6333; }
+.nudge-logo { width: 40px; height: 40px; flex: none; }
+.nudge b { display: block; } .nudge small { color: var(--muted, #888); font-size: 13px; }
+.nudge-btns { display: flex; align-items: center; gap: 4px; }
+.acc-tag { margin-left: 4px; padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 800; vertical-align: 2px; background: #e8eefc; color: #2b59ff; }
+.acc-tag.political { background: #f3e8ff; color: #7c3aed; }
+.acc-tag.official { background: #dcfce7; color: #15803d; }
+.pol-tag { display: inline-flex; align-items: center; gap: 3px; color: #7c3aed !important; font-weight: 700; }
+.pol-tag svg { width: 12px; height: 12px; }
+.sm-select { width: auto; min-height: 32px; padding: 4px 8px; font-size: 13px; }

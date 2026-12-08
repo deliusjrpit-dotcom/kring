@@ -229,3 +229,21 @@
     sessions_title: 'Ingelogde apparaten', sessions_sub: 'Zie waar je bent ingelogd', this_device: 'dit apparaat', logout_others: 'Alle andere apparaten uitloggen', n_new_login: 'Nieuwe inlog op je account: {d}. Was jij dit niet? Verander je wachtwoord.',
   });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { push_title: 'Phone notifications', push_sub: 'Likes, comments, messages and more', push_on: 'Notifications are on!', push_denied: 'Notifications are blocked. Allow them in your phone or browser settings.', push_unsupported: 'This browser can’t show notifications.', push_ios_install: 'On iPhone, first add Kring to your Home Screen, then switch on notifications.', push_enable: 'Turn on', install: 'Install',
+    nudge_install_title: 'Get the Kring app', nudge_install_text: 'Faster, full screen and with notifications. No app store needed.', nudge_push_title: 'Never miss a thing', nudge_push_text: 'Turn on notifications for likes, comments and messages.' });
+  Object.assign(I.nl, { push_title: 'Meldingen op je telefoon', push_sub: 'Likes, reacties, berichten en meer', push_on: 'Meldingen staan aan!', push_denied: 'Meldingen zijn geblokkeerd. Sta ze toe in de instellingen van je telefoon of browser.', push_unsupported: 'Deze browser kan geen meldingen tonen.', push_ios_install: 'Op iPhone zet je Kring eerst op je beginscherm, daarna kun je meldingen aanzetten.', push_enable: 'Aanzetten', install: 'Installeren',
+    nudge_install_title: 'Download de Kring-app', nudge_install_text: 'Sneller, schermvullend en met meldingen. Geen app store nodig.', nudge_push_title: 'Mis niks meer', nudge_push_text: 'Zet meldingen aan voor likes, reacties en berichten.' });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { label_business: 'Business', label_political: 'Political', label_official: 'Official', label_business_long: 'Business account', label_political_long: 'Political account (party, politician or campaign)', label_official_long: 'Official, verified business',
+    ai_detected: 'AI-made (detected)', ai_detected_long: 'Kring’s AI thinks this was made with AI. AI-made posts are shown less on For you.', political_post: 'Politics',
+    hide_ai: 'Hide AI-made posts', hide_ai_sub: 'Posts marked or detected as AI-made won’t show in your feeds', less_politics: 'Less politics', less_politics_sub: 'Political posts from people you don’t follow are left out of For you',
+    account_type: 'Account type', account_type_sub: 'Shown as a label next to your name', acct_person: 'Person', acct_business: 'Business', acct_political: 'Political' });
+  Object.assign(I.nl, { label_business: 'Bedrijf', label_political: 'Politiek', label_official: 'Officieel', label_business_long: 'Zakelijk account', label_political_long: 'Politiek account (partij, politicus of campagne)', label_official_long: 'Officieel, geverifieerd bedrijf',
+    ai_detected: 'AI-gemaakt (herkend)', ai_detected_long: 'De AI van Kring denkt dat dit met AI gemaakt is. AI-gemaakte posts komen minder vaak op Voor jou.', political_post: 'Politiek',
+    hide_ai: 'AI-gemaakte posts verbergen', hide_ai_sub: 'Posts die als AI-gemaakt gemarkeerd of herkend zijn, zie je niet meer in je feeds', less_politics: 'Minder politiek', less_politics_sub: 'Politieke posts van mensen die je niet volgt komen niet op Voor jou',
+    account_type: 'Soort account', account_type_sub: 'Wordt als label naast je naam getoond', acct_person: 'Persoon', acct_business: 'Bedrijf', acct_political: 'Politiek' });
+})();

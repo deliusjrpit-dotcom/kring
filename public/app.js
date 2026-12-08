@@ -116,7 +116,7 @@ function av(u, size = 32) {
 }
 function nameTag(u, { display = false } = {}) {
   if (!u) return '';
-  return `<span class="name"><b>${esc(display ? u.displayName : u.username)}</b>${u.verified ? `<svg aria-label="${t('verified')}"><use href="#i-badge"/></svg>` : ''}${u.plus ? '<span class="plus-tag">K+</span>' : ''}${u.ai ? `<span class="ai-tag" title="${t('ai_account')}">AI</span>` : ''}</span>`;
+  return `<span class="name"><b>${esc(display ? u.displayName : u.username)}</b>${u.verified ? `<svg aria-label="${t('verified')}"><use href="#i-badge"/></svg>` : ''}${u.plus ? '<span class="plus-tag">K+</span>' : ''}${u.ai ? `<span class="ai-tag" title="${t('ai_account')}">AI</span>` : ''}${u.label ? `<span class="acc-tag ${u.label}" title="${t('label_' + u.label + '_long')}">${t('label_' + u.label)}</span>` : ''}</span>`;
 }
 function richText(s) {
   return esc(s)
@@ -293,7 +293,7 @@ function postCard(p) {
     ${repostLine(p)}
     <div class="post-h">
       <a href="#/u/${esc(u.username)}">${av(u, 36)}</a>
-      <div class="meta"><a href="#/u/${esc(u.username)}">${nameTag(u)}</a>${p.suggested ? `<small>${t('suggested')}</small>` : ''}${meta ? `<small>${meta}</small>` : ''}${p.music && !p.locked ? musicChip(p.music, 'sm') : ''}${p.aiGenerated && !u.ai ? `<small class="ai-made">${ic('i-bot')} ${t('made_with_ai')}</small>` : ''}</div>
+      <div class="meta"><a href="#/u/${esc(u.username)}">${nameTag(u)}</a>${p.suggested ? `<small>${t('suggested')}</small>` : ''}${meta ? `<small>${meta}</small>` : ''}${p.music && !p.locked ? musicChip(p.music, 'sm') : ''}${p.aiGenerated && !u.ai ? `<small class="ai-made" title="${t(p.aiDetected ? 'ai_detected_long' : 'made_with_ai')}">${ic('i-bot')} ${t(p.aiDetected ? 'ai_detected' : 'made_with_ai')}</small>` : ''}${p.political ? `<small class="pol-tag">${ic('i-flag')} ${t('political_post')}</small>` : ''}</div>
       <button class="ib" data-a="postmenu" data-id="${p.id}" aria-label="${t('options')}">${ic('i-dots')}</button>
     </div>
     ${mediaBlock(p)}
@@ -526,7 +526,7 @@ route(/^\/$/, async () => {
       <a class="ib" href="#/messages" aria-label="${t('messages')}">${ic('i-send')}<span class="dot" data-badge="msg" hidden></span></a>
       <a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a></header>
     <div class="feed-tabs"><button data-ft="following" class="${S.query.get('feed') === 'foryou' ? '' : 'on'}">${t('following')}</button><button data-ft="foryou" class="${S.query.get('feed') === 'foryou' ? 'on' : ''}">${t('for_you')}</button></div>
-    <div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
+    ${appNudge()}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
   const forYou = S.query.get('feed') === 'foryou';
   $$('[data-ft]').forEach((b) => (b.onclick = () => go(b.dataset.ft === 'foryou' ? '/?feed=foryou' : '/')));
   if (forYou) { $('#moments').remove(); $('#sugg').remove(); } else { loadMoments(); loadSuggestions(); }
@@ -1416,6 +1416,9 @@ route(/^\/settings$/, async () => {
     ${me.role !== 'user' ? `<div class="sect">Kring HQ</div>${li('#/hq', 'i-hq', 'Kring HQ', t('hq_sub'))}` : ''}
     <div class="sect">${t('your_account')}</div>
     ${li('#/settings/edit', 'i-users', t('edit_profile'))}
+    <label class="menu-li">${ic('i-bot')}<span class="grow">${t('hide_ai')}<small>${t('hide_ai_sub')}</small></span><span class="switch"><input type="checkbox" id="hideai" ${me.hideAi ? 'checked' : ''}><i></i></span></label>
+    <label class="menu-li">${ic('i-flag')}<span class="grow">${t('less_politics')}<small>${t('less_politics_sub')}</small></span><span class="switch"><input type="checkbox" id="lesspol" ${me.lessPolitics ? 'checked' : ''}><i></i></span></label>
+    <label class="menu-li">${ic('i-users')}<span class="grow">${t('account_type')}<small>${t('account_type_sub')}</small></span><select class="input" id="acct" style="width:auto;min-height:38px">${[['', 'person'], ['business', 'business'], ['political', 'political']].map(([v, k]) => `<option value="${v}" ${(me.accountLabel || '') === v ? 'selected' : ''}>${t('acct_' + k)}</option>`).join('')}</select></label>
     <label class="menu-li">${ic('i-at')}<span class="grow">${t('who_can_tag')}<small>${t('who_can_tag_sub')}</small></span><select class="input" id="atag" style="width:auto;min-height:38px">${['everyone', 'following', 'nobody'].map((k) => `<option value="${k}" ${(me.allowTags || 'everyone') === k ? 'selected' : ''}>${t('tag_' + k)}</option>`).join('')}</select></label>
     <label class="menu-li">${ic('i-lock')}<span class="grow">${t('private_account')}<small>${t('private_sub')}</small></span><span class="switch"><input type="checkbox" id="priv" ${me.private ? 'checked' : ''}><i></i></span></label>
     <label class="menu-li">${ic('i-reels')}<span class="grow">${t('chrono_feed')}<small>${t('chrono_feed_sub')}</small></span><span class="switch"><input type="checkbox" id="chrono" ${me.chronoFeed ? 'checked' : ''}><i></i></span></label>
@@ -1445,11 +1448,15 @@ route(/^\/settings$/, async () => {
     ${li('#/settings/highlights', 'i-star', t('highlights_title'), t('highlights_sub'))}
     ${li('#/settings/duos', 'i-users', t('duo_title'), t('duo_sub'))}
     ${li('#/settings/spotify', 'i-music', 'Spotify', t('spot_settings_sub'))}
+    <label class="menu-li">${ic('i-heart')}<span class="grow">${t('push_title')}<small>${t('push_sub')}</small></span><span class="switch"><input type="checkbox" id="pushsw" ${pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 0) ? 'checked' : ''}><i></i></span></label>
     ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
     <p class="center muted small pad">Kring · ${t('made_in_europe')} 🇪🇺</p>`);
+  $('#pushsw').onchange = async (e) => { if (e.target.checked) { if (!(await enablePush())) e.target.checked = false; } else { await disablePush(); toast(t('saved_settings')); } };
+  const setPref = (id, key) => { $(id).onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }); await refreshMe(); toast(t('saved_settings')); } catch (err) { toast(errText(err)); } }; };
+  setPref('#hideai', 'hideAi'); setPref('#lesspol', 'lessPolitics'); setPref('#acct', 'accountLabel');
   $('#atag').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { allowTags: e.target.value } }); S.me.allowTags = e.target.value; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#priv').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { private: e.target.checked } }); S.me.private = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#chrono').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { chronoFeed: e.target.checked } }); S.me.chronoFeed = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
@@ -1896,11 +1903,13 @@ async function hqUsers(box) {
       <button class="btn sm" data-u="badge" data-id="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? t('remove_badge') : t('give_badge')}</button>
       <button class="btn sm" data-u="reset" data-id="${u.id}">${t('reset_link')}</button>
       ${owner ? `<button class="btn sm" data-u="role" data-id="${u.id}" data-v="${u.role === 'mod' ? 'user' : 'mod'}">${u.role === 'mod' ? t('remove_mod') : t('make_mod')}</button>
+        <select class="input sm-select" data-label-u="${u.id}"><option value="">${t('acct_person')}</option><option value="business" ${u.label === 'business' || u.label === 'official' ? 'selected' : ''}>${t('acct_business')}</option><option value="political" ${u.label === 'political' ? 'selected' : ''}>${t('acct_political')}</option></select>
         <a class="btn sm" href="#/hq/user/${u.id}">${ic('i-lock')} ${t('user_data')}</a><button class="btn sm" data-u="plus" data-id="${u.id}">Kring+</button><button class="btn sm" data-u="ai" data-id="${u.id}" data-v="${u.ai ? 0 : 1}">${u.ai ? t('unmark_ai') : t('mark_ai')}</button><button class="btn sm danger" data-u="delete" data-id="${u.id}" data-name="${esc(u.username)}">${t('delete_account')}</button>` : ''}</div>`}</div>`).join('') || `<p class="center muted pad">${t('no_results')}</p>`;
   $('#rmai')?.addEventListener('click', async () => { if (await confirmSheet(t('remove_ai_users'), t('remove_ai_users_q'), t('delete'))) { const r = await api('/api/admin/ai-users', { method: 'DELETE' }); toast(t('removed_n', { n: r.removed })); hqUsers(box); } });
   let tm; $('#uq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => go(`/hq?tab=users&q=${encodeURIComponent(e.target.value)}&filter=${$('#uf').value}`), 400); };
   $('#uf').onchange = (e) => go(`/hq?tab=users&q=${encodeURIComponent($('#uq').value)}&filter=${e.target.value}`);
   const reload = () => hqUsers(box);
+  $('#ul').onchange = async (e) => { const s = e.target.closest('[data-label-u]'); if (s) { await api(`/api/admin/users/${s.dataset.labelU}/label`, { method: 'POST', body: { label: s.value } }); toast(t('done')); } };
   $('#ul').onclick = async (e) => {
     const b = e.target.closest('[data-u]'); if (!b) return;
     const id = b.dataset.id, act = b.dataset.u;
@@ -2054,6 +2063,32 @@ async function installApp() {
     <p class="hint">${t('install_note')}</p></div>`);
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) installApp(); });
+// ---------- phone notifications ----------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+async function enablePush() {
+  if (!pushSupported()) { toast(isIOS() && !isStandalone() ? t('push_ios_install') : t('push_unsupported')); return false; }
+  const perm = await Notification.requestPermission(); if (perm !== 'granted') { toast(t('push_denied')); return false; }
+  try {
+    const reg = await navigator.serviceWorker.ready; const { key } = await api('/api/push/key');
+    const pad = '='.repeat((4 - (key.length % 4)) % 4); const raw = Uint8Array.from(atob((key + pad).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }));
+    await api('/api/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint } }); LS.set('kring-push', 1); toast(t('push_on')); return true;
+  } catch { toast(t('push_unsupported')); return false; }
+}
+async function disablePush() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/subscribe', { method: 'DELETE', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); } } catch {} LS.set('kring-push', 0); }
+// A friendly card on Home: install the app and switch on notifications (can be closed for a few days).
+function appNudge() {
+  const mobile = /Android|iPhone|iPad/.test(navigator.userAgent), until = LS.get('kring-nudge-until', 0);
+  if (Date.now() < until) return '';
+  const needInstall = mobile && !isStandalone(), needPush = pushSupported() && Notification.permission === 'default';
+  if (!needInstall && !needPush) return '';
+  return `<div class="nudge" id="nudge"><svg class="nudge-logo"><use href="#logo"/></svg><div class="grow"><b>${t(needInstall ? 'nudge_install_title' : 'nudge_push_title')}</b><small>${t(needInstall ? 'nudge_install_text' : 'nudge_push_text')}</small></div>
+    <div class="nudge-btns">${needInstall ? `<button class="btn sm primary" data-install>${t('install')}</button>` : `<button class="btn sm primary" id="nudgepush">${t('push_enable')}</button>`}<button class="ib" id="nudgex" aria-label="${t('close')}">${ic('i-close')}</button></div></div>`;
+}
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('#nudgex')) { LS.set('kring-nudge-until', Date.now() + 3 * 864e5); $('#nudge')?.remove(); }
+  if (e.target.closest('#nudgepush')) { if (await enablePush()) $('#nudge')?.remove(); }
+});
 const langPicker = () => `<div class="lang-pick"><select id="lp" aria-label="${t('language')}">${Object.entries(LANG_NAMES).map(([k, n]) => `<option value="${k}" ${S.lang === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
 function bindLangPicker() { $('#lp').onchange = (e) => { setLang(e.target.value); LS.set('kring-lang-local', true); render(); }; }
 function authView(mode) {
@@ -2110,7 +2145,7 @@ function authView(mode) {
         const pow = await powP;
         const consent = LS.get('kring-consent', null);
         await api('/api/signup', { method: 'POST', body: { email: $('#se').value, displayName: $('#sd').value, username: $('#su').value, password: $('#sp').value, birthdate: $('#sb').value, country: $('#sc').value, lang: S.lang, acceptTerms: $('#st').checked, pow, consent: consent || {}, recoveryEmail: $('#sre').value, phone: $('#sph').value } });
-        await refreshMe(); go('/'); render(); toast(t('welcome_toast'));
+        await refreshMe(); LS.set('kring-nudge-until', 0); go('/'); render(); toast(t('welcome_toast'));
       } catch (err) { $('#err').textContent = errText(err); $('#sgo').disabled = false; if (err.code === 'bot_check') location.reload(); }
     };
   }

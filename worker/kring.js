@@ -151,7 +151,8 @@ const isLocked = (viewer, p) => !!(p.unlock_at && p.unlock_at > now() && p.user_
 
 function userOut(u) {
   if (!u) return null;
-  return { id: u.id, username: u.username, displayName: u.display_name, avatar: mediaUrl(u.avatar), verified: !!u.verified, verifiedLabel: u.verified_label || null, plus: hasPlus(u), ai: !!u.is_ai, role: u.role === 'user' ? undefined : u.role };
+  const label = u.account_label === 'business' && u.verified ? 'official' : u.account_label || undefined;
+  return { id: u.id, username: u.username, displayName: u.display_name, avatar: mediaUrl(u.avatar), verified: !!u.verified, verifiedLabel: u.verified_label || null, plus: hasPlus(u), ai: !!u.is_ai, label, role: u.role === 'user' ? undefined : u.role };
 }
 
 function postOut(viewer, p, author) {
@@ -162,7 +163,7 @@ function postOut(viewer, p, author) {
     media: locked ? null : mediaUrl(p.media), thumb: locked ? null : mediaUrl(p.thumb),
     width: p.width, height: p.height, duration: p.duration, country: p.country,
     audience: p.audience, unlockAt: p.unlock_at, locked, status: p.status, createdAt: p.created_at,
-    music: locked ? null : parseMusic(p.music), aiGenerated: !!p.ai_generated,
+    music: locked ? null : parseMusic(p.music), aiGenerated: !!p.ai_generated || p.ai_detected >= 0.8, aiDetected: !p.ai_generated && p.ai_detected >= 0.8, political: !!p.political,
     mine: p.user_id === viewer.id, user: userOut(author), follow: p.user_id === viewer.id ? null : followState(viewer.id, p.user_id),
     likes: get('SELECT COUNT(*) n FROM likes WHERE post_id = ?', p.id).n,
     liked: !!get('SELECT 1 x FROM likes WHERE post_id = ? AND user_id = ?', p.id, viewer.id),
@@ -237,6 +238,43 @@ function notify(userId, actorId, type, postId, text) {
   if (!userId || userId === actorId) return;
   if (actorId && blockedEither(userId, actorId)) return;
   run('INSERT INTO notifications (user_id, actor_id, type, post_id, text, read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)', userId, actorId || null, type, postId || null, text || null, now());
+  pushLater(userId);
+}
+// ---------- phone notifications (Web Push, VAPID) ----------
+// The push itself is EMPTY: Google/Apple/Mozilla only see "something new", never the content.
+// The phone then asks Kring (in the EU) what the notification says.
+const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let vapid = null;
+async function vapidKeys() {
+  if (vapid) return vapid;
+  let jwk = meta.get('vapid_jwk'), pub = meta.get('vapid_pub');
+  if (!jwk) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    jwk = JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)); pub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
+    meta.set('vapid_jwk', jwk); meta.set('vapid_pub', pub);
+  }
+  vapid = { pub, key: await crypto.subtle.importKey('jwk', JSON.parse(jwk), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']) };
+  return vapid;
+}
+const PUSH_HOSTS = /^https:\/\/(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[\w.-]+\.push\.apple\.com|[\w.-]+\.notify\.windows\.com|[\w.-]+\.push\.services\.mozilla\.com)\//;
+async function sendPush(userId) {
+  const subs = all('SELECT endpoint FROM push_subs WHERE user_id = ?', userId); if (!subs.length) return;
+  const v = await vapidKeys();
+  for (const { endpoint } of subs) {
+    try {
+      const aud = new URL(endpoint).origin;
+      const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+      const unsigned = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud, exp: Math.floor(now() / 1000) + 12 * 3600, sub: CONTACT_EMAIL ? 'mailto:' + CONTACT_EMAIL : (APP_URL || 'https://kring.kringapp.workers.dev') });
+      const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, v.key, new TextEncoder().encode(unsigned));
+      const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'normal', Authorization: `vapid t=${unsigned}.${b64u(sig)}, k=${v.pub}`, 'Content-Length': '0' } });
+      if (r.status === 404 || r.status === 410) run('DELETE FROM push_subs WHERE endpoint = ?', endpoint);
+    } catch {}
+  }
+}
+const lastPush = new Map();
+function pushLater(userId) {
+  const t = now(); if (t - (lastPush.get(userId) || 0) < 15e3) return; lastPush.set(userId, t);
+  sendPush(userId).catch(() => {});
 }
 
 function modLog(actor, action, target, details) {
@@ -365,7 +403,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -400,6 +438,11 @@ app.patch('/api/me', auth, async (req, res) => {
     recoveryEmail = rec.recoveryEmail; phone = rec.phone;
   }
   const allowTags = ['everyone', 'following', 'nobody'].includes(b.allowTags) ? b.allowTags : u.allow_tags || 'everyone';
+  if (b.hideAi !== undefined) run('UPDATE users SET hide_ai = ? WHERE id = ?', b.hideAi ? 1 : 0, u.id);
+  if (b.lessPolitics !== undefined) run('UPDATE users SET less_politics = ? WHERE id = ?', b.lessPolitics ? 1 : 0, u.id);
+  // Account type: people choose person, business or political themselves (moderators can correct it in Kring HQ).
+  if (b.accountLabel !== undefined && ['business', 'political', null, ''].includes(b.accountLabel)) run('UPDATE users SET account_label = ? WHERE id = ?', b.accountLabel || null, u.id);
+  if (b.hideAi !== undefined || b.lessPolitics !== undefined) for (const k of [...rankCache.keys()]) if (k.endsWith(':' + u.id)) rankCache.delete(k);
   run('UPDATE users SET display_name = ?, bio = ?, username = ?, private = ?, lang = ?, country = ?, chrono_feed = ?, song = ?, recovery_email = ?, phone = ?, allow_tags = ? WHERE id = ?', displayName, bio, username, priv, lang, country, chrono, song, recoveryEmail, phone, allowTags, u.id);
   if (u.private && !priv) run("UPDATE follows SET status = 'accepted' WHERE followee_id = ? AND status = 'pending'", u.id);
   res.json({ ok: true });
@@ -588,7 +631,12 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
   if (kind === 'moment' && b.viewOnce === '1') run('UPDATE posts SET view_once = 1 WHERE id = ?', postId);
   const duo = b.duoId ? get("SELECT * FROM duos WHERE id = ? AND status = 'active' AND (user_a = ? OR user_b = ?)", Number(b.duoId), req.user.id, req.user.id) : null;
   if (duo && kind !== 'moment') { run('UPDATE posts SET duo_id = ? WHERE id = ?', duo.id, postId); const other = duo.user_a === req.user.id ? duo.user_b : duo.user_a; notify(other, req.user.id, 'duo_post', postId, duo.name); }
-  const img = await guard.checkImages(out.frames);
+  const img = await guard.checkImages(out.frames, caption);
+  // AI labels: AI-made content and politics (shown on the post; AI-made posts are shown less on For you).
+  run('UPDATE posts SET ai_detected = ?, political = ? WHERE id = ?', img.ai ?? null, img.political >= 0.7 ? 1 : 0, postId);
+  if (img.political >= 0.7 && !req.user.account_label && get("SELECT COUNT(*) n FROM (SELECT political FROM posts WHERE user_id = ? ORDER BY id DESC LIMIT 10) WHERE political = 1", req.user.id).n >= 5) {
+    run("UPDATE users SET account_label = 'political' WHERE id = ?", req.user.id); team.log('guardian', 'labelled account political', '@' + req.user.username, '5 of the last 10 posts are political');
+  }
   await applyGuardian(postId, [img, capCheck]);
   res.json({ post: postOut(req.user, get('SELECT * FROM posts WHERE id = ?', postId), req.user) });
 });
@@ -949,6 +997,28 @@ app.get('/api/me/sessions', auth, (req, res) => {
   res.json({ sessions: all('SELECT token_hash, created_at, ua FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', req.user.id, now()).map((x) => ({ id: x.token_hash.slice(0, 12), device: x.ua || 'Device', createdAt: x.created_at, current: x.token_hash === cur })) });
 });
 app.delete('/api/me/sessions', auth, (req, res) => { run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', req.user.id, sha(cookie(req, 'kring_sid') || '')); res.json({ ok: true }); });
+app.get('/api/push/key', auth, async (req, res) => res.json({ key: (await vapidKeys()).pub }));
+app.post('/api/push/subscribe', auth, (req, res) => {
+  const ep = String(req.body?.endpoint || '');
+  if (!PUSH_HOSTS.test(ep) || ep.length > 800) return fail(res, 400, 'bad_request');
+  run('INSERT INTO push_subs (endpoint, user_id, created_at) VALUES (?, ?, ?) ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id', ep, req.user.id, now());
+  res.json({ ok: true });
+});
+app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
+// What the phone shows after an (empty) push.
+const PUSH_TEXT = {
+  en: { like: '{u} liked your post', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+};
+app.get('/api/push/latest', auth, (req, res) => {
+  const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
+  const n = get('SELECT n.*, u.username FROM notifications n LEFT JOIN users u ON u.id = n.actor_id WHERE n.user_id = ? AND n.read = 0 ORDER BY n.id DESC LIMIT 1', req.user.id);
+  const m = get('SELECT m.*, u.username FROM messages m JOIN users u ON u.id = m.from_id WHERE m.to_id = ? AND m.read = 0 ORDER BY m.id DESC LIMIT 1', req.user.id);
+  const fill = (s, u, t) => s.replace('{u}', u ? '@' + u : 'Kring').replace('{t}', String(t || '').slice(0, 80));
+  if (m && (!n || m.created_at > n.created_at)) return res.json({ title: 'Kring', body: fill(L.message, m.username), url: '/#/messages/' + m.from_id, tag: 'dm-' + m.from_id });
+  if (!n) return res.json({ title: 'Kring', body: L.other, url: '/#/notifications', tag: 'kring' });
+  res.json({ title: 'Kring', body: fill(L[n.type] || L.other, n.username, n.text), url: n.post_id ? '/#/p/' + n.post_id : '/#/notifications', tag: 'n-' + n.id });
+});
 app.get('/api/tag-search', auth, (req, res) => {
   const q = clean(req.query.q, 30).replace(/^@/, '').replace(/[%_]/g, '').toLowerCase();
   if (!q) return res.json({ users: [] });
@@ -1146,6 +1216,7 @@ app.post('/api/messages/:userId', auth, async (req, res) => {
   const c = await guard.checkText(text);
   if (c.verdict === 'block') { team.log('guardian', 'blocked message', '@' + req.user.username, c.note); return fail(res, 400, 'text_not_allowed'); }
   const r = run('INSERT INTO messages (from_id, to_id, text, read, created_at) VALUES (?, ?, ?, 0, ?)', req.user.id, other.id, text, now());
+  pushLater(other.id);
   if (c.verdict === 'review') {
     const rr = run(`INSERT INTO reports (target_type, target_id, author_id, source, reason, details, ai_score, status, created_at) VALUES ('message', ?, ?, 'ai', 'guardian', 'Flagged by AI Guardian', ?, 'open', ?)`, Number(r.lastInsertRowid), req.user.id, c.note, now());
     queueReport(Number(rr.lastInsertRowid));
@@ -1826,6 +1897,12 @@ admin.post('/users/:id/role', ownerOnly, (req, res) => {
   if (!u || !role || u.id === req.user.id) return fail(res, 400, 'bad_request');
   run('UPDATE users SET role = ? WHERE id = ?', role, u.id);
   modLog(req.user, 'role → ' + role, '@' + u.username);
+  res.json({ ok: true });
+});
+admin.post('/users/:id/label', (req, res) => {
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id)); if (!u) return fail(res, 404, 'not_found');
+  const label = ['business', 'political'].includes(req.body?.label) ? req.body.label : null;
+  run('UPDATE users SET account_label = ? WHERE id = ?', label, u.id); modLog(req.user, 'account label → ' + (label || 'none'), '@' + u.username);
   res.json({ ok: true });
 });
 admin.post('/users/:id/plus', ownerOnly, (req, res) => {

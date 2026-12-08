@@ -55,14 +55,16 @@ export async function checkText(text) {
 
 const b64 = (bytes) => { let s = ''; const b = new Uint8Array(bytes); for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); };
 const VISION_PROMPT = `You check images for a social app for people aged 16 and older. Rate this image. Answer ONLY with JSON:
-{"explicit":0..1,"suggestive":0..1,"gore":0..1,"hate_symbol":0..1,"minor_at_risk":true|false,"labels":["short words"]}
+{"explicit":0..1,"suggestive":0..1,"gore":0..1,"hate_symbol":0..1,"minor_at_risk":true|false,"ai_generated":0..1,"political":0..1,"labels":["short words"]}
 explicit = nudity or sexual acts. suggestive = underwear/lingerie or sexual poses. gore = blood, wounds, dead bodies. hate_symbol = nazi or extremist symbols.
-minor_at_risk = a child shown in a sexual or harmful way. Normal photos (people, food, nature, cities, art, sport, swimwear on a beach) are all 0.`;
+minor_at_risk = a child shown in a sexual or harmful way. Normal photos (people, food, nature, cities, art, sport, swimwear on a beach) are all 0.
+ai_generated = how likely the image was made or heavily changed by AI (image generators, deepfakes): look for AI artefacts, impossible details, plastic skin, warped text or hands.
+political = the image or caption is about politics: parties, politicians, elections, campaigns, protests or political opinions. Neutral news, sport and daily life are 0.`;
 function parseJson(t) { if (t && typeof t === 'object') return t; const m = String(t || '').match(/\{[\s\S]*\}/); try { return m ? JSON.parse(m[0]) : null; } catch { return null; } }
 
 // images: array of Uint8Array/ArrayBuffer (small JPEGs)
-export async function checkImages(images) {
-  let worst = { verdict: 'ok', score: 0, note: '' };
+export async function checkImages(images, caption = '') {
+  let worst = { verdict: 'ok', score: 0, note: '' }, aiMax = 0, polMax = 0;
   const m = mode();
   if (m === 'off' || !images.length) return { verdict: 'ok', score: 0, note: 'ai off' };
   for (const img of images.slice(0, 4)) {
@@ -75,7 +77,7 @@ export async function checkImages(images) {
     } else {
       try {
         const out = await withTimeout(ENV.AI.run(VISION_MODEL(), {
-          messages: [{ role: 'user', content: [{ type: 'text', text: VISION_PROMPT }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64(img) } }] }],
+          messages: [{ role: 'user', content: [{ type: 'text', text: VISION_PROMPT + (caption ? `\nCaption: """${String(caption).slice(0, 500)}"""` : '') }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64(img) } }] }],
           max_tokens: 120, temperature: 0,
         }), 20000);
         r = parseJson(out?.response ?? out);
@@ -83,6 +85,7 @@ export async function checkImages(images) {
       if (!r) return { verdict: 'ok', score: 0, note: 'ai offline' };
     }
     const n = (x) => Math.max(0, Math.min(1, Number(x) || 0));
+    aiMax = Math.max(aiMax, n(r.ai_generated)); polMax = Math.max(polMax, n(r.political));
     const explicit = n(r.explicit), s = Math.max(explicit, n(r.suggestive) * 0.6, n(r.gore), n(r.hate_symbol));
     const labels = Array.isArray(r.labels) ? r.labels.slice(0, 5).map((x) => String(x).slice(0, 30)) : [];
     if (r.minor_at_risk === true) return { verdict: 'block', score: 1, note: 'possible minor at risk ' + labels.join(', ') };
@@ -91,7 +94,7 @@ export async function checkImages(images) {
       worst = { verdict: block ? 'block' : s >= 0.35 ? 'review' : 'ok', score: s, note: `nudity ${Math.round(explicit * 100)}%, gore ${Math.round(n(r.gore) * 100)}% ${labels.join(', ')}`.trim() };
     }
   }
-  return worst;
+  return { ...worst, ai: aiMax, political: polMax };
 }
 
 export async function status() {

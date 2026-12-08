@@ -73,13 +73,16 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   for (const t of tagsOf(p.caption)) interest = Math.max(interest, (prof.tags.get(t) || 0));
   const seenPenalty = prof.seen.has(p.id) ? 0.35 : 1;
   const own = p.user_id === userId ? 0.6 : 1;
-  const s = (0.35 + close * 0.9 + interest * 0.6 + q.score * 0.8 + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own;
+  const aiMade = p.ai_generated || p.ai_detected >= 0.8 ? (followingFeed ? 0.85 : 0.5) : 1; // AI-made content is boosted less
+  const s = (0.35 + close * 0.9 + interest * 0.6 + q.score * 0.8 + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
   return s * (0.9 + Math.random() * 0.2); // a little randomness keeps the feed alive
 }
 
 // Rank and spread: max 2 posts of the same person in a row, and every 6th item may be an "explore" pick.
 function rank(userId, posts, opts = {}) {
   const prof = profile(userId);
+  const pref = get('SELECT hide_ai, less_politics FROM users WHERE id = ?', userId) || {};
+  posts = posts.filter((p) => !(pref.hide_ai && (p.ai_generated || p.ai_detected >= 0.8)) && !(pref.less_politics && p.political && !opts.followingFeed));
   const scored = posts.map((p) => ({ p, s: score(userId, prof, p, opts) })).sort((a, b) => b.s - a.s);
   const out = [], hold = [];
   for (const it of scored) {
