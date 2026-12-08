@@ -613,3 +613,10 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .acc-row[disabled] { opacity: .55; cursor: default; }
 .acc-dot { background: #ff2e63; color: #fff; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 2px 7px; }
 .add-back { margin-bottom: 10px; }
+.cover-wrap { border-radius: 12px; overflow: hidden; background: #111; touch-action: none; }
+.cover-canvas { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; cursor: crosshair; touch-action: none; user-select: none; }
+.cover-list { margin: 0 0 10px; padding-left: 0; list-style: none; } .cover-list li { margin: 4px 0; }
+.doc-blurred { filter: blur(6px); }
+.proof-view img { user-select: none; -webkit-user-drag: none; }
+.warn-card { border: 1px solid #f59e0b66; background: #fffbeb; }
+.warn-card h4 svg { width: 16px; height: 16px; vertical-align: -2px; }

@@ -1696,7 +1696,7 @@ route(/^\/settings\/verify$/, async () => {
     try { const m = await videoMeta(f); if (m.duration > 61) { toast(t('err_verify_video_long')); return; } vframes = await videoFrames(f, 5); } catch { toast(t('err_bad_video')); return; }
     vid = f; $('#vvt').textContent = '✓ ' + t('verify_video_ok'); $('#vvl').classList.add('ok');
   };
-  $('#vdf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { docBlob = await shrink(f, 1800); $('#vdt').textContent = '✓ ' + t('verify_doc_ok'); $('#vdl').classList.add('ok'); } catch { toast(t('err_bad_image')); } };
+  $('#vdf').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const masked = await coverEditor(await shrink(f, 1800)); if (!masked) return; docBlob = masked; $('#vdt').textContent = '✓ ' + t('verify_doc_ok'); $('#vdl').classList.add('ok'); } catch { toast(t('err_bad_image')); } };
   $('#go').onclick = async () => {
     if (!vid) return ($('#err').textContent = t('err_verify_video_needed'));
     if (!docBlob) return ($('#err').textContent = t('err_verify_doc_needed'));
@@ -1705,6 +1705,7 @@ route(/^\/settings\/verify$/, async () => {
     fd.append('video', vid, vid.name || 'verify.mp4'); fd.append('doc', docBlob, 'name.jpg'); fd.append('consentAi', '1');
     for (const fr of vframes) fd.append('frames', fr, 'frame.jpg');
     try { fd.append('docframe', await shrink(docBlob, 1024), 'doc-small.jpg'); } catch {}
+    try { fd.append('docblur', await pixelate(docBlob), 'doc-blur.jpg'); } catch {}
     $('#go').disabled = true; $('#vbar').hidden = false;
     try { const r = await upload('/api/verify', fd, (p) => { $('#vbar i').style.width = Math.round(p * 100) + '%'; }); toast(t(r.result === 'approved' ? 'verify_ai_approved' : r.result === 'rejected' ? 'verify_ai_rejected' : 'verify_sent')); await refreshMe(); render(); }
     catch (e) { $('#err').textContent = errText(e); $('#go').disabled = false; $('#vbar').hidden = true; }
@@ -1741,7 +1742,9 @@ route(/^\/help$/, async () => {
 function legalView(which, standalone) {
   const key = { rules: 'community_rules', privacy: 'privacy_policy', terms: 'terms' }[which] || 'community_rules';
   const html = (window.KRING_LEGAL[S.lang] || window.KRING_LEGAL.en)[which] || window.KRING_LEGAL.en[which];
-  const body = `${topbar(t(key))}<div class="prose">${html.replace(/\{contact\}/g, esc(S.config?.contactEmail || t('contact_in_settings')))}</div>`;
+  const bz = S.config?.business;
+  const imprint = which === 'rules' ? '' : `<h3>${t('imprint_title')}</h3><p>${bz ? `${esc(bz.name)}<br>${t('biz_kvk')}: ${esc(bz.kvk)}${bz.btw ? `<br>${t('biz_btw')}: ${esc(bz.btw)}` : ''}${bz.address ? `<br>${esc(bz.address)}` : ''}<br>${esc(bz.email || '')}` : t('imprint_hobby')}</p>`;
+  const body = `${topbar(t(key))}<div class="prose">${html.replace(/\{contact\}/g, esc(S.config?.contactEmail || t('contact_in_settings')))}${imprint}</div>`;
   if (standalone) { $('#app').innerHTML = `<div class="main">${body}</div>`; return; }
   shell(body);
 }
@@ -1871,7 +1874,7 @@ async function hqVerify(box) {
     <div class="small" style="margin-top:6px">${r.links.split(/\s+/).filter((l) => /^https:\/\//.test(l)).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener nofollow" style="color:var(--blue);display:block;overflow-wrap:anywhere">${esc(l)}</a>`).join('') || esc(r.links)}</div>
     ${r.ai ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.ai)}</span></div>` : ''}
     ${r.aiCheck ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.aiCheck.summary || '')}${r.aiCheck.nameOnDocument ? ` · ${t('name_on_doc')}: <b>${esc(r.aiCheck.nameOnDocument)}</b>` : ''}</span></div>` : ''}
-    ${r.hasProof ? (S.me.role === 'owner' ? `<div class="proof-view" data-proof="${r.id}"><button class="btn sm" data-showproof="${r.id}">${ic('i-lock')} ${t('show_proof')}</button></div><p class="hint">${t('verify_check_hint')}</p>` : `<p class="hint">${t('verify_owner_only')}</p>`) : `<p class="hint" style="color:var(--danger)">${t('verify_no_proof')}</p>`}
+    ${r.hasProof ? (S.me.role === 'owner' ? `<div class="proof-view" data-proof="${r.id}" data-blurred="${r.docBlurred ? 1 : 0}"><button class="btn sm" data-showproof="${r.id}">${ic('i-lock')} ${t('show_proof')}</button></div><p class="hint">${t('verify_check_hint')}</p>` : `<p class="hint">${t('verify_owner_only')}</p>`) : `<p class="hint" style="color:var(--danger)">${t('verify_no_proof')}</p>`}
     ${S.me.role === 'owner' ? `<input class="input" style="margin-top:10px" data-label="${r.id}" placeholder="${t('badge_label_ph')}" maxlength="40">
     <div class="acts-row"><button class="btn sm blue" data-vd="approve" data-id="${r.id}">${ic('i-check')}${t('approve')}</button><button class="btn sm danger" data-vd="reject" data-id="${r.id}">${t('reject')}</button></div>` : ''}</div>`).join('') : empty('i-check', t('inbox_zero'), '');
   box.onclick = async (e) => {
@@ -1882,8 +1885,10 @@ async function hqVerify(box) {
       if (!vs.unlocked) { if (!vs.set) return go('/hq/user/' + S.me.id); const pw = await new Promise((res) => { const s2 = openSheet(`<h3>${t('vault_locked')}</h3><div class="body"><input class="input" type="password" id="vpw" placeholder="${t('vault_password')}"><div style="height:8px"></div><button class="btn primary block" id="vpo">${t('vault_open')}</button></div>`); s2.querySelector('#vpo').onclick = () => { const v = $('#vpw').value; closeSheet(); res(v); }; }); try { await api('/api/admin/vault/unlock', { method: 'POST', body: { password: pw } }); } catch (err) { return toast(errText(err)); } }
       try {
         const get = async (w) => { const r = await fetch(`/api/admin/verify/${id}/${w}`, { headers: { 'x-kring': '1' } }); if (!r.ok) throw new Error('err'); return URL.createObjectURL(await r.blob()); };
-        const [vu, du] = await Promise.all([get('video'), get('doc')]);
-        holder.innerHTML = `<video src="${vu}" controls playsinline></video><a href="${du}" target="_blank" rel="noopener"><img src="${du}" alt=""></a>`;
+        const [vu, du] = await Promise.all([get('video'), get('doc').catch(() => null)]);
+        const blurred = box.querySelector(`[data-proof="${id}"]`)?.dataset.blurred === '1';
+        holder.innerHTML = `<video src="${vu}" controls playsinline></video>${du ? `<img src="${du}" alt="" class="${blurred ? 'doc-blurred' : ''}" draggable="false" oncontextmenu="return false">` : ''}${blurred ? `<p class="small muted">${t('doc_auto_blurred')}</p>` : ''}`;
+        setTimeout(() => { URL.revokeObjectURL(vu); if (du) URL.revokeObjectURL(du); }, 10 * 60e3);
       } catch { toast(t('err_error')); }
       return;
     }
@@ -1966,8 +1971,23 @@ async function hqSounds(box) {
     }
   };
 }
+// Business details (KVK): needed before Kring may sell ads or insights.
+async function businessCard(el, after) {
+  const { raw } = await api('/api/admin/business'); const b = raw || {}, ok = /^\d{8}$/.test(b.kvk || '');
+  el.innerHTML = `<div class="card ${ok ? '' : 'warn-card'}"><h4>${ic('i-shield')} ${t('biz_title')}</h4><p class="small" style="margin-top:0">${t(ok ? 'biz_ok' : 'biz_needed')}</p>
+    <label class="field"><span>${t('biz_name')}</span><input class="input" id="bzn" maxlength="80" value="${esc(b.name || '')}"></label>
+    <label class="field"><span>${t('biz_kvk')}</span><input class="input" id="bzk" inputmode="numeric" maxlength="8" placeholder="12345678" value="${esc(b.kvk || '')}"></label>
+    <label class="field"><span>${t('biz_btw')}</span><input class="input" id="bzb" maxlength="14" placeholder="NL123456789B01" value="${esc(b.btw || '')}"></label>
+    <label class="field"><span>${t('biz_address')}</span><input class="input" id="bza" maxlength="160" value="${esc(b.address || '')}"></label>
+    <label class="field"><span>${t('biz_email')}</span><input class="input" id="bze" type="email" maxlength="120" value="${esc(b.email || '')}"></label>
+    <p class="hint">${t('biz_hint')}</p><div class="err" id="bzerr"></div><button class="btn primary sm" id="bzs">${t('save')}</button></div>`;
+  el.querySelector('#bzs').onclick = async () => { try { await api('/api/admin/business', { method: 'POST', body: { name: $('#bzn').value, kvk: $('#bzk').value, btw: $('#bzb').value, address: $('#bza').value, email: $('#bze').value } }); S.config = await api('/api/config'); toast(t('saved_settings')); after?.(); } catch (err) { $('#bzerr').textContent = errText(err); } };
+  return ok;
+}
 async function hqInsights(el) {
-  const d = await api('/api/admin/insights').catch(() => null); if (!d) return;
+  const top = document.createElement('div'); el.before(top);
+  if (!(await businessCard(top, () => { top.remove(); hqInsights(el); }))) { el.innerHTML = ''; return; }
+  const d = await api('/api/admin/insights').catch(() => null); if (!d) return; top.remove();
   el.innerHTML = `<div class="card"><h4>${t('ins_title')}</h4><p class="small muted" style="margin-top:0">${t('ins_text', { n: d.minGroup })}</p>
     ${d.groups.length ? d.groups.map((g) => `<div class="statrow"><span>${esc(g.age)} · ${esc(g.country)} · ${g.people}</span><small>${g.topics.map((x) => '#' + esc(x.tag) + ' ' + x.share + '%').join(', ') || '—'}</small></div>`).join('') : `<p class="small muted">${t('ins_none', { n: d.minGroup, c: d.consenting })}</p>`}
     ${d.groups.length ? `<a class="btn sm" href="/api/admin/insights?format=csv" download>${ic('i-download')} CSV</a>` : ''}</div>`;
@@ -2001,6 +2021,7 @@ async function hqLog(box) {
   box.onclick = (e) => { const w = e.target.closest('[data-w]'); if (w) go('/hq?tab=log&who=' + w.dataset.w); };
 }
 async function hqAds(box) {
+  if (!S.config?.business) { box.innerHTML = '<div class="pad" id="bzc"></div>'; await businessCard($('#bzc'), () => hqAds(box)); return; }
   const { ads } = await api('/api/admin/ads');
   box.innerHTML = `<div class="card" style="background:var(--grad);color:#fff;border:0"><h4>${t('ads_title')}</h4><p style="margin:0">${t('ads_intro')}</p></div>
     <div class="card"><h4>${t('new_ad')}</h4>
@@ -2073,6 +2094,39 @@ async function installApp() {
     <p class="hint">${t('install_note')}</p></div>`);
 }
 document.addEventListener('click', (e) => { if (e.target.closest('[data-install]')) installApp(); });
+// ---------- cover up an ID before it leaves the phone ----------
+// People draw black blocks over everything except their name and date of birth (photo optional).
+// Only the covered picture is uploaded; the original never leaves the device.
+function coverEditor(blob) {
+  return new Promise((resolve) => {
+    const img = new Image(), url = URL.createObjectURL(blob);
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d');
+      const boxes = []; const draw = () => { x.drawImage(img, 0, 0); x.fillStyle = '#000'; for (const b of boxes) x.fillRect(b.x, b.y, b.w, b.h); };
+      const sh = openSheet(`<h3>${t('cover_title')}</h3><div class="body"><p class="small" style="margin-top:0">${t('cover_text')}</p>
+        <ul class="cover-list small"><li>✅ ${t('cover_keep')}</li><li>⬛ ${t('cover_hide')}</li></ul>
+        <div class="cover-wrap"></div><div class="row" style="gap:8px;margin-top:10px"><button class="btn sm" id="cvu" type="button">${t('cover_undo')}</button><span class="grow"></span><button class="btn sm" id="cvn" type="button">${t('cover_none')}</button><button class="btn sm primary" id="cvd" type="button">${t('cover_done')}</button></div></div>`);
+      sh.querySelector('.cover-wrap').appendChild(c); c.className = 'cover-canvas'; draw();
+      let start = null; const pt = (e) => { const r = c.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return { x: ((p.clientX - r.left) / r.width) * c.width, y: ((p.clientY - r.top) / r.height) * c.height }; };
+      const down = (e) => { e.preventDefault(); start = pt(e); boxes.push({ x: start.x, y: start.y, w: 0, h: 0 }); };
+      const move = (e) => { if (!start) return; e.preventDefault(); const p = pt(e), b = boxes[boxes.length - 1]; b.x = Math.min(start.x, p.x); b.y = Math.min(start.y, p.y); b.w = Math.abs(p.x - start.x); b.h = Math.abs(p.y - start.y); draw(); };
+      const up = () => { if (start && boxes.length && boxes[boxes.length - 1].w * boxes[boxes.length - 1].h < 40) boxes.pop(); start = null; draw(); };
+      c.addEventListener('pointerdown', down); c.addEventListener('pointermove', move); window.addEventListener('pointerup', up, { once: false });
+      const finish = (ok) => { window.removeEventListener('pointerup', up); URL.revokeObjectURL(url); closeSheet(); if (!ok) return resolve(null); draw(); c.toBlob((b) => resolve(b), 'image/jpeg', 0.9); };
+      sh.querySelector('#cvu').onclick = () => { boxes.pop(); draw(); };
+      sh.querySelector('#cvn').onclick = () => finish(true); // e.g. a handwritten note: nothing to cover
+      sh.querySelector('#cvd').onclick = () => { if (!boxes.length && !confirm(t('cover_sure'))) return; finish(true); };
+    };
+    img.onerror = () => resolve(null); img.src = url;
+  });
+}
+// A strongly pixelated copy: this is the only version of a document the owner may see when numbers were left visible.
+async function pixelate(blob) {
+  const bmp = await createImageBitmap(blob); const w = 36, h = Math.max(1, Math.round((bmp.height / bmp.width) * 36));
+  const small = document.createElement('canvas'); small.width = w; small.height = h; small.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  const big = document.createElement('canvas'); big.width = 720; big.height = Math.round((h / w) * 720); const g = big.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(small, 0, 0, big.width, big.height);
+  return new Promise((res) => big.toBlob(res, 'image/jpeg', 0.8));
+}
 // ---------- several accounts (max 4 per device) ----------
 async function accountsSheet() {
   let d; try { d = await api('/api/accounts'); } catch (err) { return toast(errText(err)); }

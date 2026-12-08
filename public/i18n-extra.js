@@ -161,7 +161,7 @@
   Object.assign(I.en, {
     verify_video: 'Video of your face', vv1: 'Hold your phone at arm’s length and look straight into the camera.', vv2: 'Slowly turn your head left, then right.', vv3: 'Look up and then down.', vv4: 'Say your Kring username out loud. 10–30 seconds is enough.',
     verify_video_btn: 'Record or choose a video', verify_video_ok: 'Video added',
-    verify_doc: 'Something with your name on it', verify_doc_text: 'A photo of something that shows your name – for example a handwritten note with your name, your Kring username and today’s date, a letter addressed to you or a press pass. You don’t need to send a passport. If you do use an ID card, cover your citizen service number (BSN) and ID photo.',
+    verify_doc: 'Something with your name on it', verify_doc_text: 'A photo of something that shows your name – for example a handwritten note with your name, your Kring username and today’s date, a letter addressed to you or a press pass. You don’t need to send a passport. Using an ID card or passport? You’ll cover everything except your name and date of birth on the next screen.',
     verify_doc_btn: 'Take or choose a photo', verify_doc_ok: 'Photo added',
     verify_privacy: 'Only the owner of Kring sees your video and photo. They are deleted as soon as your request is decided. No face recognition or AI is used on them.',
     err_verify_video_needed: 'Add a video of your face.', err_verify_doc_needed: 'Add a photo of something with your name on it.', err_verify_video_big: 'That video is too big (max 40 MB). Keep it short.', err_verify_video_long: 'Keep the video under 1 minute.', err_bad_media: 'This file can’t be used.',
@@ -170,7 +170,7 @@
   Object.assign(I.nl, {
     verify_video: 'Filmpje van je gezicht', vv1: 'Houd je telefoon op armlengte en kijk recht in de camera.', vv2: 'Draai je hoofd langzaam naar links en daarna naar rechts.', vv3: 'Kijk omhoog en daarna omlaag.', vv4: 'Zeg je Kring-gebruikersnaam hardop. 10–30 seconden is genoeg.',
     verify_video_btn: 'Filmpje opnemen of kiezen', verify_video_ok: 'Filmpje toegevoegd',
-    verify_doc: 'Iets waar je naam op staat', verify_doc_text: 'Een foto van iets waar je naam op staat – bijvoorbeeld een handgeschreven briefje met je naam, je Kring-gebruikersnaam en de datum van vandaag, een brief aan jou of een perskaart. Je hoeft geen paspoort te sturen. Gebruik je toch een ID-kaart, maak dan je BSN en je pasfoto onleesbaar.',
+    verify_doc: 'Iets waar je naam op staat', verify_doc_text: 'Een foto van iets waar je naam op staat – bijvoorbeeld een handgeschreven briefje met je naam, je Kring-gebruikersnaam en de datum van vandaag, een brief aan jou of een perskaart. Je hoeft geen paspoort te sturen. Gebruik je een ID-kaart of paspoort? Op het volgende scherm dek je alles af behalve je naam en geboortedatum.',
     verify_doc_btn: 'Foto maken of kiezen', verify_doc_ok: 'Foto toegevoegd',
     verify_privacy: 'Alleen de eigenaar van Kring ziet je filmpje en foto. Ze worden verwijderd zodra je aanvraag beoordeeld is. Er wordt geen gezichtsherkenning of AI op gebruikt.',
     err_verify_video_needed: 'Voeg een filmpje van je gezicht toe.', err_verify_doc_needed: 'Voeg een foto toe van iets waar je naam op staat.', err_verify_video_big: 'Dat filmpje is te groot (max. 40 MB). Houd het kort.', err_verify_video_long: 'Houd het filmpje korter dan 1 minuut.', err_bad_media: 'Dit bestand kan niet gebruikt worden.',
@@ -255,4 +255,22 @@
   Object.assign(I.nl, { acc_switch: 'Wissel van account', acc_switch_sub: 'Tot 4 accounts op dit apparaat', acc_add: 'Account toevoegen', acc_add_sub: '{n} van {max} gebruikt', acc_full: 'Je kunt maximaal {n} accounts op dit apparaat hebben', acc_switched: 'Je gebruikt nu @{u}', acc_adding: 'Log in of maak een account aan met een ander account. Je huidige account blijft ingelogd.',
     err_max_accounts: 'Je hebt al 4 accounts op dit apparaat. Log er eerst één uit.',
     ins_title: 'Anonieme inzichten', ins_text: 'Alleen groepen van minstens {n} volwassenen die statistieken toestaan. Niks hiervan wijst naar één persoon, dus dit mag je verkopen of delen.', ins_none: 'Nog geen groep heeft {n} mensen ({c} volwassenen staan statistieken toe).' });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { cover_title: 'Cover your document', cover_text: 'Drag over the parts you want to hide. Only this covered photo is sent, the original stays on your phone.', cover_keep: 'Keep visible: your name and date of birth (photo is optional)', cover_hide: 'Cover: document number, citizen service number (BSN), the code lines at the bottom, signature, address and everything else', cover_undo: 'Undo', cover_none: 'Nothing to cover', cover_done: 'Done', cover_sure: 'You didn’t cover anything. Is this a note without ID numbers?',
+    doc_auto_blurred: 'Automatically pixelated: numbers on this document were not covered. Use the name the AI read above.' });
+  Object.assign(I.nl, { cover_title: 'Dek je document af', cover_text: 'Sleep over de delen die je wilt verbergen. Alleen deze afgedekte foto wordt verstuurd, het origineel blijft op je telefoon.', cover_keep: 'Zichtbaar laten: je naam en geboortedatum (foto mag, hoeft niet)', cover_hide: 'Afdekken: documentnummer, BSN, de codestrook onderaan, handtekening, adres en al het andere', cover_undo: 'Ongedaan maken', cover_none: 'Niks af te dekken', cover_done: 'Klaar', cover_sure: 'Je hebt niks afgedekt. Is dit een briefje zonder ID-nummers?',
+    doc_auto_blurred: 'Automatisch gepixeld: er stonden nummers op dit document die niet afgedekt waren. Gebruik de naam die de AI hierboven las.' });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { biz_title: 'Business details (KVK)', biz_needed: 'Selling ads or insights counts as running a business. In the Netherlands you register with KVK first. Until you fill in a KVK number here, ads and insights sales are switched off.', biz_ok: 'Registered. Ads and insights are switched on, and these details are shown on the legal pages as the law requires.',
+    biz_name: 'Business name', biz_kvk: 'KVK number', biz_btw: 'VAT number (btw-id)', biz_address: 'Business address', biz_email: 'Business email', biz_hint: 'Shown publicly in the privacy policy and terms. Use the VAT ID (btw-id), not your citizen service number.',
+    err_business_needed: 'First fill in your KVK details in Kring HQ.', err_bad_kvk: 'A KVK number has 8 digits.', err_bad_btw: 'A Dutch VAT ID looks like NL123456789B01.',
+    imprint_title: 'Who runs Kring', imprint_hobby: 'Kring is currently a non-commercial project: no ads, subscriptions or data are sold.' });
+  Object.assign(I.nl, { biz_title: 'Bedrijfsgegevens (KVK)', biz_needed: 'Advertenties of inzichten verkopen telt als ondernemen. In Nederland schrijf je je daarvoor eerst in bij KVK. Tot je hier een KVK-nummer invult, staan advertenties en de verkoop van inzichten uit.', biz_ok: 'Ingeschreven. Advertenties en inzichten staan aan, en deze gegevens staan op de juridische pagina’s zoals de wet vraagt.',
+    biz_name: 'Bedrijfsnaam', biz_kvk: 'KVK-nummer', biz_btw: 'Btw-id', biz_address: 'Bedrijfsadres', biz_email: 'Zakelijk e-mailadres', biz_hint: 'Wordt openbaar getoond in de privacyverklaring en voorwaarden. Gebruik je btw-id, niet je BSN.',
+    err_business_needed: 'Vul eerst je KVK-gegevens in bij Kring HQ.', err_bad_kvk: 'Een KVK-nummer heeft 8 cijfers.', err_bad_btw: 'Een Nederlands btw-id ziet eruit als NL123456789B01.',
+    imprint_title: 'Wie Kring runt', imprint_hobby: 'Kring is op dit moment een niet-commercieel project: er worden geen advertenties, abonnementen of gegevens verkocht.' });
 })();

@@ -16,7 +16,7 @@ const SECURITY = {
 };
 const withSecurity = (r) => {
   const out = new Response(r.body, r);
-  for (const [k, v] of Object.entries(SECURITY)) out.headers.set(k, v);
+  for (const [k, v] of Object.entries(SECURITY)) if (!(k === 'Content-Security-Policy' && (out.headers.get(k) || '').includes('sandbox'))) out.headers.set(k, v); // a stricter policy set by the route wins
   return out;
 };
 export const mainObject = (env) => {

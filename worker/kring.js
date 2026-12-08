@@ -323,9 +323,14 @@ function checkChallenge(c) {
 }
 
 // ---------- config & auth ----------
+// Selling ads or insights is running a business: in the Netherlands that needs a KVK registration first.
+// Until the owner fills in the KVK details, everything that earns money is switched off.
+const business = () => { try { const b = JSON.parse(meta.get('business') || 'null'); return b && /^\d{8}$/.test(b.kvk || '') ? b : null; } catch { return null; } };
+const needBusiness = (req, res, next) => (business() ? next() : fail(res, 403, 'business_needed'));
 app.get('/api/config', (req, res) => {
   const users = get('SELECT COUNT(*) n FROM users WHERE is_ai = 0').n;
-  res.json({ contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
+  const b = business();
+  res.json({ business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
 });
 app.get('/api/challenge', (req, res) => res.json(makeChallenge()));
 
@@ -1479,7 +1484,7 @@ app.post('/api/verify', auth, upload({ maxMb: 40, accept: /^(image|video)\// }),
   if (!vf || !/^video\//.test(vf.type)) return fail(res, 400, 'verify_video_needed');
   if (!df || !/^image\/jpeg$/.test(df.type)) return fail(res, 400, 'verify_doc_needed');
   if (b.consentAi !== '1') return fail(res, 400, 'verify_consent_needed');
-  let video, doc, docBytes, docSmall = null, frames = [];
+  let video, doc, docBlur = null, docBytes, docSmall = null, frames = [];
   try {
     let vb = await vf.arrayBuffer(); const ext = videoExt(vb); if (!ext) return fail(res, 400, 'bad_video');
     if (ext === 'mp4') vb = stripMp4Meta(vb);
@@ -1490,13 +1495,22 @@ app.post('/api/verify', auth, upload({ maxMb: 40, accept: /^(image|video)\// }),
     const key = await verifyKey();
     video = await encryptStore(ENV, key, new Uint8Array(vb), TYPES_V[ext]);
     doc = await encryptStore(ENV, key, docBytes, 'image/jpeg');
+    // The phone also sends a strongly pixelated copy; it is what the owner sees when numbers on an ID were not covered.
+    try { if (req.files?.docblur?.[0]) docBlur = await encryptStore(ENV, key, cleanJpeg(await req.files.docblur[0].arrayBuffer()).bytes, 'image/jpeg'); } catch {}
   } catch { return fail(res, 400, 'bad_media'); }
-  const r = run('INSERT INTO verify_requests (user_id, category, reason, links, status, video, doc, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', req.user.id, category, reason, links, 'open', video, doc, now());
+  const r = run('INSERT INTO verify_requests (user_id, category, reason, links, status, video, doc, doc_blur, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', req.user.id, category, reason, links, 'open', video, doc, docBlur, now());
   const rid = Number(r.lastInsertRowid), u = req.user;
   const stats = { ageDays: Math.floor((now() - u.created_at) / DAY), posts: get("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND status = 'ready'", u.id).n, followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", u.id).n };
   const [advice, check] = await Promise.all([team.verifyAdvice({ category, reason, links }, u, stats), aiIdentityCheck(frames, docSmall || (docBytes.length < 700000 ? docBytes : null), u)]);
   if (advice) run('UPDATE verify_requests SET note = ? WHERE id = ?', advice, rid);
   run('UPDATE verify_requests SET ai_check = ? WHERE id = ?', JSON.stringify(check), rid);
+  // Numbers left visible on an ID (or the AI could not check it): delete the sharp document right away.
+  // The owner then only ever gets the pixelated copy, together with the name the AI read.
+  if (check.exposed) {
+    removeFiles(doc);
+    run('UPDATE verify_requests SET doc = ?, doc_blur = NULL, doc_blurred = 1 WHERE id = ?', docBlur, rid);
+    team.log('verify', 'document blurred for privacy', '@' + u.username, check.problems.includes('ai_offline') ? 'AI could not check the document' : 'sensitive numbers were visible');
+  }
   team.log('verify', 'checked request', '@' + u.username, `${check.summary}${advice ? ' | ' + advice : ''}`);
   const result = await aiVerifyDecision(rid, check, advice);
   res.json({ ok: true, result });
@@ -1510,14 +1524,16 @@ async function verifyKey() {
 }
 const b64of = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 async function aiIdentityCheck(frames, docBytes, u) {
-  const none = { ok: false, confidence: 0, summary: 'AI not available – needs the owner', problems: ['ai_offline'] };
+  const none = { ok: false, confidence: 0, exposed: true, summary: 'AI not available – needs the owner', problems: ['ai_offline'] };
   if (!ENV.AI || ENV.AI_TEAM === 'off' || !frames.length || !docBytes) return none;
   const prompt = `You help verify accounts on the social app Kring. You get ${frames.length} frames from a selfie video, then one photo of a document or note.
 The account name is "${u.display_name}" (username @${u.username}). Answer ONLY with JSON:
 {"real_person":true|false,"same_person_all_frames":true|false,"angles_shown":["front","left","right","up","down"],"looks_like_screen_or_photo_of_photo":true|false,
 "document_shows_name":true|false,"name_on_document":"text","name_matches_account":true|false,"face_on_document":true|false,"face_matches_document":true|false|null,
+"is_id_document":true|false,"sensitive_visible":true|false,"birthdate_visible":true|false,
 "confidence":0..1,"problems":["short notes"]}
-Be strict: if anything is unclear, lower the confidence. Do not guess names.`;
+sensitive_visible = on the document you can still read a document number, citizen/personal number (like BSN), the machine-readable code lines (<<<), a barcode, a signature or an address. Only name, date of birth and photo are allowed to be visible; black blocks covering the rest are expected and fine.
+Be strict: if anything is unclear, lower the confidence. Do not guess names. Never copy numbers into your answer.`;
   try {
     const content = [{ type: 'text', text: prompt }, ...frames.slice(0, 4).map((f) => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64of(f) } })), { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64of(docBytes) } }];
     const out = await Promise.race([ENV.AI.run(ENV.VISION_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content }], max_tokens: 300, temperature: 0 }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 45000))]);
@@ -1526,7 +1542,7 @@ Be strict: if anything is unclear, lower the confidence. Do not guess names.`;
     const ok = j.real_person === true && j.same_person_all_frames === true && j.looks_like_screen_or_photo_of_photo !== true && angles.length >= 3 && j.document_shows_name === true && j.name_matches_account === true && j.face_matches_document !== false;
     const confidence = Math.max(0, Math.min(1, Number(j.confidence) || 0));
     const problems = (Array.isArray(j.problems) ? j.problems : []).slice(0, 5).map((x) => String(x).slice(0, 80));
-    return { ok, confidence, realPerson: j.real_person === true, sides: angles.length, nameOnDocument: String(j.name_on_document || '').slice(0, 60), nameMatches: j.name_matches_account === true,
+    return { ok, confidence, idDoc: j.is_id_document === true, exposed: j.sensitive_visible !== false, realPerson: j.real_person === true, sides: angles.length, nameOnDocument: String(j.name_on_document || '').slice(0, 60), nameMatches: j.name_matches_account === true,
       faceMatches: j.face_matches_document, problems, summary: `${ok ? 'identity looks right' : 'identity not confirmed'} (${Math.round(confidence * 100)}%), ${angles.length} sides shown${problems.length ? ': ' + problems.join('; ') : ''}` };
   } catch { return none; }
 }
@@ -1538,8 +1554,8 @@ async function aiVerifyDecision(rid, check, advice) {
   if (check.ok && check.confidence >= 0.85 && notable) { decision = 'approved'; why = 'identity and notability confirmed by AI'; }
   else if (!check.problems.includes('ai_offline') && check.confidence >= 0.9 && (!check.realPerson || check.sides < 2)) { decision = 'rejected'; why = 'the video did not clearly show a real face from several sides'; }
   if (!decision) { notify(get("SELECT id FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")?.id, null, 'verify_review', null, '@' + get('SELECT username FROM users WHERE id = ?', r.user_id)?.username); return 'owner'; }
-  removeFiles(r.video, r.doc);
-  run('UPDATE verify_requests SET status = ?, video = NULL, doc = NULL, handled_at = ?, decided_by_ai = 1 WHERE id = ?', decision, now(), rid);
+  removeFiles(r.video, r.doc, r.doc_blur);
+  run('UPDATE verify_requests SET status = ?, video = NULL, doc = NULL, doc_blur = NULL, handled_at = ?, decided_by_ai = 1 WHERE id = ?', decision, now(), rid);
   if (decision === 'approved') run("UPDATE users SET verified = 1, verified_label = COALESCE(verified_label, ?) WHERE id = ?", null, r.user_id);
   notify(r.user_id, null, decision === 'approved' ? 'verified' : 'verify_rejected', null, why);
   team.log('verify', decision === 'approved' ? 'approved badge' : 'rejected badge', '@' + get('SELECT username FROM users WHERE id = ?', r.user_id)?.username, why);
@@ -1557,7 +1573,7 @@ app.post('/api/helper', auth, async (req, res) => {
 
 // ---------- ads ----------
 function pickAds(user, placement, n) {
-  if (n <= 0) return [];
+  if (n <= 0 || !business()) return []; // no paid ads without a KVK registration
   const t = now();
   const rows = all(`SELECT * FROM ads WHERE active = 1 AND (placement = ? OR placement = 'both') AND (start_at IS NULL OR start_at <= ?) AND (end_at IS NULL OR end_at >= ?) AND media IS NOT NULL`, placement, t, t);
   // Targeting uses only country and language the user chose in settings – contextual, no tracking.
@@ -1983,25 +1999,26 @@ admin.get('/verify', (req, res) => {
   res.json({ requests: rows.map((r) => {
     const u = get('SELECT * FROM users WHERE id = ?', r.user_id);
     return { id: r.id, category: r.category, reason: r.reason, links: r.links, ai: r.note, createdAt: r.created_at, user: userOut(u),
-      hasProof: !!(r.video && r.doc), aiCheck: (() => { try { return JSON.parse(r.ai_check || 'null'); } catch { return null; } })(),
+      hasProof: !!r.video, docBlurred: !!r.doc_blurred, aiCheck: (() => { try { return JSON.parse(r.ai_check || 'null'); } catch { return null; } })(),
       followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", r.user_id).n, ageDays: Math.floor((now() - u.created_at) / DAY) };
   }) });
 });
 admin.get('/verify/:id/:which', ownerOnly, async (req, res) => {
   if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
   const r = get('SELECT * FROM verify_requests WHERE id = ?', Number(req.params.id));
+  if (r && r.status !== 'open') return fail(res, 404, 'not_found'); // only while the request is being decided
   const name = r && (req.params.which === 'video' ? r.video : req.params.which === 'doc' ? r.doc : null);
   if (!name) return fail(res, 404, 'not_found');
   const f = await loadDecrypted(ENV, await verifyKey(), name);
   if (!f) return fail(res, 404, 'not_found');
   modLog(req.user, 'opened verification ' + req.params.which, '@' + get('SELECT username FROM users WHERE id = ?', r.user_id)?.username);
-  res.stream(new Response(f.bytes, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } }));
+  res.stream(new Response(f.bytes, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox", 'Referrer-Policy': 'no-referrer', 'Content-Disposition': 'inline' } }));
 });
 admin.post('/verify/:id', ownerOnly, (req, res) => {
   const r = get("SELECT * FROM verify_requests WHERE id = ? AND status = 'open'", Number(req.params.id));
   if (!r) return fail(res, 404, 'not_found');
-  removeFiles(r.video, r.doc);
-  run('UPDATE verify_requests SET video = NULL, doc = NULL WHERE id = ?', r.id);
+  removeFiles(r.video, r.doc, r.doc_blur);
+  run('UPDATE verify_requests SET video = NULL, doc = NULL, doc_blur = NULL WHERE id = ?', r.id);
   const ok = req.body?.decision === 'approve';
   run('UPDATE verify_requests SET status = ?, handled_by = ?, handled_at = ? WHERE id = ?', ok ? 'approved' : 'rejected', req.user.id, now(), r.id);
   if (ok) run('UPDATE users SET verified = 1, verified_label = ? WHERE id = ?', clean(req.body?.label, 40) || null, r.user_id);
@@ -2126,7 +2143,7 @@ admin.post('/users/:id/dossier/ai', ownerOnly, async (req, res) => {
 admin.get('/ai-reports', ownerOnly, (req, res) => res.json({ reports: all('SELECT day, summary, stats FROM ai_reports ORDER BY id DESC LIMIT 30') }));
 // Ads (owner only)
 admin.get('/ads', ownerOnly, (req, res) => res.json({ ads: all('SELECT * FROM ads ORDER BY id DESC').map((a) => ({ ...a, media: mediaUrl(a.media), thumb: mediaUrl(a.thumb) })) }));
-admin.post('/ads', ownerOnly, upload({ maxMb: 60 }), async (req, res) => {
+admin.post('/ads', ownerOnly, needBusiness, upload({ maxMb: 60 }), async (req, res) => {
   const f = req.file, b = req.body || {};
   const advertiser = clean(b.advertiser, 60);
   if (!f || !advertiser) return fail(res, 400, 'bad_request');
@@ -2192,7 +2209,18 @@ admin.delete('/ai-users', ownerOnly, (req, res) => {
 // Anonymous insights that may be sold or shared: only counts for large groups, never anything about one person.
 // Only adults who allowed statistics; groups smaller than INSIGHT_MIN people are left out.
 const INSIGHT_MIN = 50;
-admin.get('/insights', ownerOnly, (req, res) => {
+admin.get('/business', ownerOnly, (req, res) => res.json({ business: business(), raw: (() => { try { return JSON.parse(meta.get('business') || 'null'); } catch { return null; } })() }));
+admin.post('/business', ownerOnly, (req, res) => {
+  const b = req.body || {}, kvk = String(b.kvk || '').replace(/\D/g, '');
+  if (kvk && kvk.length !== 8) return fail(res, 400, 'bad_kvk');
+  const btw = String(b.btw || '').toUpperCase().replace(/[\s.]/g, '');
+  if (btw && !/^NL\d{9}B\d{2}$/.test(btw)) return fail(res, 400, 'bad_btw');
+  const v = { name: clean(b.name, 80), kvk, btw, address: clean(b.address, 160), email: clean(b.email, 120) };
+  if (kvk && !v.name) return fail(res, 400, 'bad_request');
+  meta.set('business', JSON.stringify(v)); modLog(req.user, kvk ? 'business details saved (KVK ' + kvk + ')' : 'business details cleared', '');
+  res.json({ ok: true, business: business() });
+});
+admin.get('/insights', ownerOnly, needBusiness, (req, res) => {
   const band = (a) => (a < 25 ? '18-24' : a < 35 ? '25-34' : '35+');
   const users = all("SELECT id, birthdate, country FROM users WHERE consent_analytics = 1 AND is_ai = 0 AND (banned_until IS NULL OR banned_until < ?) ORDER BY last_seen DESC LIMIT 3000", now()).filter((u) => ageOf(u.birthdate) >= 18);
   const groups = new Map();
@@ -2254,7 +2282,7 @@ async function maintenance() {
   run('DELETE FROM reset_tokens WHERE expires_at < ?', now());
   run('DELETE FROM stats_views WHERE created_at < ?', now() - 395 * DAY);
   temp.clean();
-  for (const v of all("SELECT id, video, doc FROM verify_requests WHERE (video IS NOT NULL OR doc IS NOT NULL) AND created_at < ?", now() - 30 * DAY)) { removeFiles(v.video, v.doc); run('UPDATE verify_requests SET video = NULL, doc = NULL WHERE id = ?', v.id); }
+  for (const v of all("SELECT id, video, doc, doc_blur FROM verify_requests WHERE (video IS NOT NULL OR doc IS NOT NULL OR doc_blur IS NOT NULL) AND created_at < ?", now() - 30 * DAY)) { removeFiles(v.video, v.doc, v.doc_blur); run('UPDATE verify_requests SET video = NULL, doc = NULL, doc_blur = NULL WHERE id = ?', v.id); }
   run("UPDATE users SET verified = 1, verified_label = COALESCE(verified_label, 'Founder') WHERE role = 'owner'");
   run("UPDATE posts SET status = 'failed' WHERE status = 'processing' AND created_at < ?", now() - 10 * 60e3);
   for (const r of all("SELECT id FROM reports WHERE status = 'open' AND (ai_score IS NULL OR ai_score NOT LIKE '%Judge:%') LIMIT 20")) queueReport(r.id);
