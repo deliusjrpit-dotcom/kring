@@ -235,6 +235,30 @@ app.post('/api/signup', async (req, res) => {
   res.json({ ok: true });
 });
 
+// One-time move of the owner account from the first (laptop) version. Only works while Kring has no accounts at all.
+const IMPORT_TOKEN_HASH = 'a6e6c5d15ceafd445247fd29731b9dafc6500f82c8ca681c55dc2edc681dfd7c';
+app.post('/api/import-owner', async (req, res) => {
+  const b = req.body || {};
+  if (get('SELECT 1 x FROM users LIMIT 1')) return fail(res, 403, 'forbidden');
+  if (typeof b.token !== 'string' || sha(b.token) !== IMPORT_TOKEN_HASH) return fail(res, 403, 'forbidden');
+  const u = b.user || {};
+  if (!/^[a-z0-9._]{3,30}$/.test(u.username || '') || !/^\$2[aby]\$\d\d\$/.test(u.pass_hash || '')) return fail(res, 400, 'bad_request');
+  const img = async (b64) => (b64 ? storeJpeg(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))])) : null);
+  const av = await img(u.avatar);
+  const id = run(`INSERT INTO users (username, email, display_name, pass_hash, bio, avatar, birthdate, role, verified, verified_label, lang, country, consent_analytics, consent_ads, created_at, last_seen)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'owner', 1, 'Founder', ?, ?, ?, ?, ?, ?)`, u.username, clean(u.email, 200).toLowerCase(), clean(u.display_name, 50) || u.username, u.pass_hash, clean(u.bio, 160),
+    av ? av.media : null, clean(u.birthdate, 10), LANGS.includes(u.lang) ? u.lang : 'en', u.country || null, u.consent_analytics ? 1 : 0, u.consent_ads ? 1 : 0, Number(u.created_at) || now(), now()).lastInsertRowid;
+  for (const p of (b.posts || []).slice(0, 50)) {
+    const m = await img(p.image);
+    if (!m) continue;
+    run(`INSERT INTO posts (user_id, kind, caption, media, width, height, country, audience, status, created_at) VALUES (?, 'photo', ?, ?, ?, ?, ?, 'public', 'ready', ?)`,
+      id, clean(p.caption, 2200), m.media, m.width, m.height, p.country || null, Number(p.created_at) || now());
+  }
+  modLog({ id, username: u.username }, 'moved account', '@' + u.username, 'from the laptop version');
+  setSession(req, res, id);
+  res.json({ ok: true });
+});
+
 app.post('/api/login', async (req, res) => {
   const b = req.body || {};
   const key = 'login:' + req.ip;
