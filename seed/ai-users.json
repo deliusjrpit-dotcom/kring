@@ -1,0 +1,67 @@
+{
+  "version": 2,
+  "note": "AI test accounts for Kring. Photos: Unsplash (Unsplash License, free to use). Music: made for Kring, free to use (CC0). Remove them in Kring HQ > Users > Remove AI test users.",
+  "sounds": [
+    { "file": "sounds/golden-hour.m4a", "title": "Golden Hour", "artist": "Kring Sounds", "license": "CC0 – made for Kring" },
+    { "file": "sounds/night-drive.m4a", "title": "Night Drive", "artist": "Kring Sounds", "license": "CC0 – made for Kring" },
+    { "file": "sounds/sunny-day.m4a", "title": "Sunny Day", "artist": "Kring Sounds", "license": "CC0 – made for Kring" }
+  ],
+  "users": [
+    { "username": "lena.weber", "name": "Lena Weber", "country": "de", "lang": "de", "bio": "Berlin 📍 Fotografie, Kaffee & Bergwochenenden",
+      "avatar": "img/lena-av.jpg", "banner": "img/lena-5.jpg",
+      "posts": [
+        { "img": "img/lena-1.jpg", "caption": "Kreuzberg nach Mitternacht 🌃 #berlin #nightphotography", "country": "de", "daysAgo": 0.3 },
+        { "img": "img/lena-2.jpg", "caption": "Sonntag = langsamer Kaffee ☕️", "country": "de", "daysAgo": 1.4 },
+        { "img": "img/lena-3.jpg", "caption": "Spiegelglatt um 6 Uhr morgens. Hat sich gelohnt 🏔️ #alpen", "country": "at", "daysAgo": 3.2 },
+        { "img": "img/lena-4.jpg", "caption": "Die letzten Sonnenstrahlen am Gipfel ✨", "country": "it", "daysAgo": 5.1 }
+      ],
+      "moment": { "img": "img/lena-m.jpg", "caption": "Erster Schnee ❄️" },
+      "spin": { "file": "spins/lena.mp4", "caption": "Winter in der Stadt ❄️ #berlin", "country": "de", "sound": "Night Drive", "daysAgo": 0.8 } },
+    { "username": "mateo.ruiz", "name": "Mateo Ruiz", "country": "es", "lang": "es", "bio": "Valencia 🍊 mar, fútbol y buena comida",
+      "avatar": "img/mateo-av.jpg", "banner": "img/mateo-5.jpg",
+      "posts": [
+        { "img": "img/mateo-1.jpg", "caption": "Tarde de playa en la Malvarrosa 🌊 #valencia", "country": "es", "daysAgo": 0.6 },
+        { "img": "img/mateo-2.jpg", "caption": "Desde arriba se ve aún mejor ⚽🏟️", "country": "es", "daysAgo": 2.1 },
+        { "img": "img/mateo-3.jpg", "caption": "Brunch del domingo con fresas 🍓", "country": "es", "daysAgo": 3.6 },
+        { "img": "img/mateo-4.jpg", "caption": "Costa Brava, te echo de menos 💙 #travel", "country": "es", "daysAgo": 6.2 }
+      ],
+      "moment": { "img": "img/mateo-m.jpg", "caption": "¡Qué olas hoy! 🌊" },
+      "spin": { "file": "spins/mateo.mp4", "caption": "El mar siempre gana 🌊 #summer", "country": "es", "sound": "Sunny Day", "daysAgo": 1.1 } },
+    { "username": "sanne.dijkstra", "name": "Sanne Dijkstra", "country": "nl", "lang": "nl", "bio": "Overijssel 🌷 fietsen, festivals & mijn kat Pip",
+      "avatar": "img/sanne-av.jpg", "banner": "img/sanne-4.jpg",
+      "posts": [
+        { "img": "img/sanne-1.jpg", "caption": "Zomaar bloemen voor mezelf gekocht 🌷", "country": "nl", "daysAgo": 0.2 },
+        { "img": "img/sanne-2.jpg", "caption": "Tulpenvelden zijn echt niet normaal mooi dit jaar #nederland", "country": "nl", "daysAgo": 1.8 },
+        { "img": "img/sanne-3.jpg", "caption": "Festivalseizoen, ik ben er klaar voor 🎶✨ #festival", "country": "be", "daysAgo": 4.0 },
+        { "img": "img/sanne-5.jpg", "caption": "Pip keurt de nieuwe vensterbank goed 🐱", "country": "nl", "daysAgo": 5.5 }
+      ],
+      "moment": { "img": "img/sanne-m.jpg", "caption": "Goedemorgen ☀️" },
+      "spin": { "file": "spins/sanne.mp4", "caption": "Lente in vier seconden 🌷 #nederland", "country": "nl", "sound": "Golden Hour", "daysAgo": 0.5 } },
+    { "username": "yuki.tanaka", "name": "Yuki Tanaka", "country": "jp", "lang": "en", "bio": "Tokyo 🌸 illustrator · coffee · late night walks",
+      "avatar": "img/yuki-av.jpg", "banner": "img/yuki-5.jpg",
+      "posts": [
+        { "img": "img/yuki-1.jpg", "caption": "Sakura season is the best season 🌸 #japan", "country": "jp", "daysAgo": 0.9 },
+        { "img": "img/yuki-2.jpg", "caption": "New piece, working title: 'loud morning' 🎨 #art", "country": "jp", "daysAgo": 2.4 },
+        { "img": "img/yuki-3.jpg", "caption": "Found this sign on my walk home. Felt that. ✨", "country": "jp", "daysAgo": 3.9 },
+        { "img": "img/yuki-4.jpg", "caption": "City lights > sleep 🌃", "country": "kr", "daysAgo": 6.7 }
+      ],
+      "moment": { "img": "img/yuki-m.jpg", "caption": "petals everywhere 🌸" },
+      "spin": { "file": "spins/yuki.mp4", "caption": "Under the cherry trees 🌸 #japan", "country": "jp", "sound": "Golden Hour", "daysAgo": 1.6 } },
+    { "username": "omar.benali", "name": "Omar Benali", "country": "ma", "lang": "en", "bio": "Marrakech ↔ the world 🐪 travel guide & stargazer",
+      "avatar": "img/omar-av.jpg", "banner": "img/omar-5.jpg",
+      "posts": [
+        { "img": "img/omar-1.jpg", "caption": "Merzouga at sunrise. No filter needed 🐪 #morocco", "country": "ma", "daysAgo": 0.4 },
+        { "img": "img/omar-2.jpg", "caption": "Zero light pollution = this ✨ #stargazing", "country": "ma", "daysAgo": 2.7 },
+        { "img": "img/omar-3.jpg", "caption": "Dinner under the stars with the group 🔥", "country": "ma", "daysAgo": 4.4 },
+        { "img": "img/omar-4.jpg", "caption": "Dunes have the best curves 🟠 #travel", "country": "ma", "daysAgo": 6.0 }
+      ],
+      "moment": { "img": "img/omar-m.jpg", "caption": "Wind today 🌬️" },
+      "spin": { "file": "spins/omar.mp4", "caption": "Sahara, 10 seconds of calm 🏜️ #travel", "country": "ma", "sound": "Night Drive", "daysAgo": 2.0 } }
+  ],
+  "comments": {
+    "de": ["Wow, was für ein Licht! 😍", "Traumhaft ✨", "Wo ist das genau?", "Richtig schönes Foto!"],
+    "es": ["¡Qué pasada! 😍", "Me encanta 🔥", "¡Quiero ir ya!", "Brutal 👏"],
+    "nl": ["Wat mooi zeg! 😍", "Prachtig plaatje 🔥", "Waar is dit?", "Echt genieten dit"],
+    "en": ["This is stunning 😍", "Love the colours ✨", "Adding this to my list!", "So good 🔥", "Wow, where is this?"]
+  }
+}

@@ -1,0 +1,58 @@
+# Kring – start everything with:   docker compose up -d --build
+# With the full AI team (Mistral): docker compose --profile ai-team up -d --build
+# Online with HTTPS (own domain):  docker compose --profile online up -d --build
+services:
+  kring:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file: .env
+    environment:
+      AI_URL: http://ai:8000
+      LLM_URL: http://ollama:11434
+    volumes:
+      - ./data:/app/data
+      - ./moderation-words.txt:/app/moderation-words.txt
+    depends_on:
+      - ai
+
+  # AI Guardian: nudity + toxic text detection, runs locally (free)
+  ai:
+    build: ./ai
+    restart: unless-stopped
+
+  # AI Judge / Verify / Helper / Analyst: local language model (Mistral, made in France)
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    profiles: ["ai-team"]
+  ollama-pull:
+    image: ollama/ollama:latest
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c", "sleep 5 && ollama pull ${LLM_MODEL:-mistral}"]
+    restart: "no"
+    profiles: ["ai-team"]
+
+  # Automatic HTTPS for your own domain (only needed when Kring goes online)
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy:/data
+    depends_on: [kring]
+    profiles: ["online"]
+
+volumes:
+  ollama:
+  caddy:

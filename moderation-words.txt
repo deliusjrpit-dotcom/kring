@@ -1,0 +1,18 @@
+# Kring word list – one word or phrase per line, lowercase.
+# Anything that contains one of these is blocked right away, also in usernames.
+# Single words match whole words; words of 7+ letters also match inside longer words.
+# Lines starting with # are ignored. Changes are picked up automatically within a few seconds.
+# Add your own below. Keep it to things that are never okay, so normal talk isn't blocked.
+
+# Dutch insults with diseases
+kankerlijer
+kankerhoer
+kankermongool
+tyfuslijer
+teringlijer
+klerelijer
+kankerjood
+# English
+kill yourself
+kys
+go die

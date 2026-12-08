@@ -1,0 +1,8 @@
+#cloud-config
+# Kring – automatic install on an Oracle Cloud "Always Free" Ubuntu server (Ampere A1, Arm).
+# Paste this whole file in "Advanced options > Initialization script" when you create the instance.
+# Installing takes about 15-25 minutes after the server starts. Then open https://<your-ip-with-dashes>.sslip.io
+package_update: true
+packages: [git, ffmpeg, curl, python3-venv, python3-pip, debian-keyring, debian-archive-keyring, apt-transport-https, gnupg]
+runcmd:
+  - [bash, -c, "curl -fsSL https://raw.githubusercontent.com/deliusjrpit-dotcom/kring/main/deploy/install.sh -o /root/kring-install.sh && bash /root/kring-install.sh > /var/log/kring-install.log 2>&1"]
