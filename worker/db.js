@@ -290,6 +290,20 @@ CREATE TABLE IF NOT EXISTS reposts (
 );
 CREATE INDEX IF NOT EXISTS reposts_post ON reposts(post_id);
 CREATE INDEX IF NOT EXISTS reposts_user ON reposts(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS post_tags (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS post_tags_user ON post_tags(user_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS poll_votes (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  option INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
 CREATE TABLE IF NOT EXISTS spotify_links (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   spotify_id TEXT, display_name TEXT,
@@ -307,7 +321,7 @@ export function bindDb(state) {
   storage = state.storage; sql = state.storage.sql;
   for (const stmt of SCHEMA.replace(/--[^\n]*/g, '').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) sql.exec(stmt);
   // Columns added after the first launch.
-  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT']) { try { sql.exec(m); } catch { /* already there */ } }
+  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT', 'ALTER TABLE posts ADD COLUMN stickers TEXT', "ALTER TABLE users ADD COLUMN allow_tags TEXT NOT NULL DEFAULT 'everyone'", 'ALTER TABLE verify_requests ADD COLUMN video TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc TEXT', 'ALTER TABLE verify_requests ADD COLUMN ai_check TEXT', 'ALTER TABLE verify_requests ADD COLUMN decided_by_ai INTEGER NOT NULL DEFAULT 0']) { try { sql.exec(m); } catch { /* already there */ } }
   try { sql.exec('PRAGMA foreign_keys = ON'); } catch { /* not allowed: DO enforces them already */ }
 }
 export const get = (q, ...a) => sql.exec(q, ...fix(a)).toArray()[0];

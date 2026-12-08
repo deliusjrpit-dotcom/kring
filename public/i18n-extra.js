@@ -130,3 +130,65 @@
   Object.assign(I.en, { dv_interests: 'Interests (algorithm)', sounds_intro: 'Kring Sounds play along with your post, moment or spin, so everyone hears them.' });
   Object.assign(I.nl, { dv_interests: 'Interesses (algoritme)', sounds_intro: 'Kring Sounds spelen mee bij je post, moment of spin, zodat iedereen ze hoort.' });
 })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    stickers: 'Stickers', stk_location: 'Location', stk_weather: 'Weather', stk_time: 'Time', stk_mention: 'Mention', stk_hashtag: 'Hashtag', stk_poll: 'Poll', stk_text: 'Text', stk_text_ph: 'Type something…',
+    poll_q: 'Ask a question…', poll_yes: 'Yes', poll_no: 'No', use_my_location: 'Use my location', search_place: 'Search a place', add: 'Add',
+    location_privacy: 'Only the place name or temperature goes on your story. Your exact location is never saved.', location_denied: 'Location is not available. Allow location for this site or search a place.', weather_unavailable: 'Weather is not available right now.',
+    tag_people: 'Tag people', tag_people_hint: 'Who is in this?', cannot_tag: 'Doesn’t allow tags', with_people: 'with', no_tagged: 'No tagged posts yet', tab_tagged: 'Tagged', remove_my_tag: 'Remove me from this post',
+    who_can_tag: 'Who can tag you', who_can_tag_sub: 'In posts, stories and mentions', tag_everyone: 'Everyone', tag_following: 'People I follow', tag_nobody: 'Nobody',
+    n_tagged: '{u} tagged you in a post.', n_mention_comment: '{u} mentioned you in a comment: {text}',
+  });
+  Object.assign(I.nl, {
+    stickers: 'Stickers', stk_location: 'Locatie', stk_weather: 'Weer', stk_time: 'Tijd', stk_mention: 'Vermelden', stk_hashtag: 'Hashtag', stk_poll: 'Poll', stk_text: 'Tekst', stk_text_ph: 'Typ iets…',
+    poll_q: 'Stel een vraag…', poll_yes: 'Ja', poll_no: 'Nee', use_my_location: 'Mijn locatie gebruiken', search_place: 'Zoek een plaats', add: 'Toevoegen',
+    location_privacy: 'Alleen de plaatsnaam of temperatuur komt op je story. Je precieze locatie wordt nooit opgeslagen.', location_denied: 'Locatie is niet beschikbaar. Sta locatie toe voor deze site of zoek een plaats.', weather_unavailable: 'Het weer is nu niet beschikbaar.',
+    tag_people: 'Mensen taggen', tag_people_hint: 'Wie staat erop?', cannot_tag: 'Staat taggen niet toe', with_people: 'met', no_tagged: 'Nog geen getagde posts', tab_tagged: 'Getagd', remove_my_tag: 'Haal mij uit deze post',
+    who_can_tag: 'Wie mag je taggen', who_can_tag_sub: 'In posts, stories en vermeldingen', tag_everyone: 'Iedereen', tag_following: 'Mensen die ik volg', tag_nobody: 'Niemand',
+    n_tagged: '{u} heeft je getagd in een post.', n_mention_comment: '{u} noemde je in een reactie: {text}',
+  });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { music_links: 'Spotify · SoundCloud · YouTube', music_link: 'Paste a song link', music_link_ph: 'Link from Spotify, SoundCloud or YouTube Music',
+    sc_note: 'Played with SoundCloud’s own player.', yt_note: 'Played with YouTube’s privacy-friendly player (no cookies until you press play).' });
+  Object.assign(I.nl, { music_links: 'Spotify · SoundCloud · YouTube', music_link: 'Plak een link naar een nummer', music_link_ph: 'Link van Spotify, SoundCloud of YouTube Music',
+    sc_note: 'Afgespeeld met de eigen speler van SoundCloud.', yt_note: 'Afgespeeld met de privacyvriendelijke speler van YouTube (geen cookies tot je op play drukt).' });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    verify_video: 'Video of your face', vv1: 'Hold your phone at arm’s length and look straight into the camera.', vv2: 'Slowly turn your head left, then right.', vv3: 'Look up and then down.', vv4: 'Say your Kring username out loud. 10–30 seconds is enough.',
+    verify_video_btn: 'Record or choose a video', verify_video_ok: 'Video added',
+    verify_doc: 'Something with your name on it', verify_doc_text: 'A photo of something that shows your name – for example a handwritten note with your name, your Kring username and today’s date, a letter addressed to you or a press pass. You don’t need to send a passport. If you do use an ID card, cover your citizen service number (BSN) and ID photo.',
+    verify_doc_btn: 'Take or choose a photo', verify_doc_ok: 'Photo added',
+    verify_privacy: 'Only the owner of Kring sees your video and photo. They are deleted as soon as your request is decided. No face recognition or AI is used on them.',
+    err_verify_video_needed: 'Add a video of your face.', err_verify_doc_needed: 'Add a photo of something with your name on it.', err_verify_video_big: 'That video is too big (max 40 MB). Keep it short.', err_verify_video_long: 'Keep the video under 1 minute.', err_bad_media: 'This file can’t be used.',
+    verify_check_hint: 'Check: is it the same person as on the profile and the links? Does the name match? The files are deleted after your decision.', verify_owner_only: 'Only the owner can see the video and photo and decide.', verify_no_proof: 'Old request without video and photo.',
+  });
+  Object.assign(I.nl, {
+    verify_video: 'Filmpje van je gezicht', vv1: 'Houd je telefoon op armlengte en kijk recht in de camera.', vv2: 'Draai je hoofd langzaam naar links en daarna naar rechts.', vv3: 'Kijk omhoog en daarna omlaag.', vv4: 'Zeg je Kring-gebruikersnaam hardop. 10–30 seconden is genoeg.',
+    verify_video_btn: 'Filmpje opnemen of kiezen', verify_video_ok: 'Filmpje toegevoegd',
+    verify_doc: 'Iets waar je naam op staat', verify_doc_text: 'Een foto van iets waar je naam op staat – bijvoorbeeld een handgeschreven briefje met je naam, je Kring-gebruikersnaam en de datum van vandaag, een brief aan jou of een perskaart. Je hoeft geen paspoort te sturen. Gebruik je toch een ID-kaart, maak dan je BSN en je pasfoto onleesbaar.',
+    verify_doc_btn: 'Foto maken of kiezen', verify_doc_ok: 'Foto toegevoegd',
+    verify_privacy: 'Alleen de eigenaar van Kring ziet je filmpje en foto. Ze worden verwijderd zodra je aanvraag beoordeeld is. Er wordt geen gezichtsherkenning of AI op gebruikt.',
+    err_verify_video_needed: 'Voeg een filmpje van je gezicht toe.', err_verify_doc_needed: 'Voeg een foto toe van iets waar je naam op staat.', err_verify_video_big: 'Dat filmpje is te groot (max. 40 MB). Houd het kort.', err_verify_video_long: 'Houd het filmpje korter dan 1 minuut.', err_bad_media: 'Dit bestand kan niet gebruikt worden.',
+    verify_check_hint: 'Controleer: is het dezelfde persoon als op het profiel en de links? Klopt de naam? De bestanden worden na je besluit verwijderd.', verify_owner_only: 'Alleen de eigenaar kan het filmpje en de foto zien en beslissen.', verify_no_proof: 'Oude aanvraag zonder filmpje en foto.',
+  });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, {
+    verify_privacy: 'Your video and photo are stored encrypted in the EU. AI Verify checks them first; only if it is unsure does the owner look. They are deleted as soon as your request is decided (at the latest after 30 days).',
+    verify_consent: 'I give explicit permission for AI Verify to compare my face video with my name photo to check my identity. I know clear cases are decided automatically and that I can ask for a human review.',
+    err_verify_consent_needed: 'Please give permission for the identity check first.', verify_ai_approved: 'AI Verify confirmed you – your badge is active!', verify_ai_rejected: 'AI Verify could not confirm your identity. Check your notifications for the reason.',
+    name_on_doc: 'Name on document', show_proof: 'Show video and photo (owner)', n_verify_review: 'AI Verify needs you: a badge request from {u} is unclear.',
+  });
+  Object.assign(I.nl, {
+    verify_privacy: 'Je filmpje en foto worden versleuteld opgeslagen in de EU. AI Verify controleert ze eerst; alleen als de AI twijfelt kijkt de eigenaar mee. Ze worden verwijderd zodra je aanvraag beslist is (uiterlijk na 30 dagen).',
+    verify_consent: 'Ik geef uitdrukkelijk toestemming dat AI Verify mijn gezichtsfilmpje vergelijkt met de foto met mijn naam om mijn identiteit te controleren. Ik weet dat duidelijke gevallen automatisch beslist worden en dat ik om een controle door een mens kan vragen.',
+    err_verify_consent_needed: 'Geef eerst toestemming voor de identiteitscontrole.', verify_ai_approved: 'AI Verify heeft je bevestigd – je vinkje staat aan!', verify_ai_rejected: 'AI Verify kon je identiteit niet bevestigen. Kijk in je meldingen voor de reden.',
+    name_on_doc: 'Naam op document', show_proof: 'Filmpje en foto bekijken (eigenaar)', n_verify_review: 'AI Verify heeft je nodig: een vinkje-aanvraag van {u} is niet duidelijk.',
+  });
+})();

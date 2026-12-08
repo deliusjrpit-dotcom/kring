@@ -5,8 +5,8 @@ import { DurableObject } from 'cloudflare:workers';
 
 const CHUNK = 1024 * 1024;
 export const SHARDS = 8;
-export const TYPES = { jpg: 'image/jpeg', mp4: 'video/mp4', webm: 'video/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav' };
-export const NAME_RE = /^[a-f0-9]{32}\.(jpg|mp4|webm|m4a|mp3|ogg|wav)$/;
+export const TYPES = { jpg: 'image/jpeg', mp4: 'video/mp4', webm: 'video/webm', m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', bin: 'application/octet-stream' };
+export const NAME_RE = /^[a-f0-9]{32}\.(jpg|mp4|webm|m4a|mp3|ogg|wav|bin)$/;
 
 export class MediaStore extends DurableObject {
   constructor(ctx, env) {
@@ -150,3 +150,24 @@ export function stripMp4Meta(buf) {
   });
   return b;
 }
+
+// ---------- encryption for verification files (AES-256-GCM; the key never leaves the Kring object) ----------
+const b2h = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const h2b = (h) => Uint8Array.from(h.match(/../g).map((x) => parseInt(x, 16)));
+export async function sealKey(hex) { return crypto.subtle.importKey('raw', h2b(hex), 'AES-GCM', false, ['encrypt', 'decrypt']); }
+export async function encryptStore(env, key, bytes, type) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const head = new TextEncoder().encode(type.padEnd(32, ' ').slice(0, 32));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+  const out = new Uint8Array(12 + 32 + ct.length); out.set(iv, 0); out.set(head, 12); out.set(ct, 44);
+  return store(env, out, 'bin');
+}
+export async function loadDecrypted(env, key, name) {
+  const r = await shardOf(env, name).fetch(`https://media/get?name=${name}`);
+  if (!r.ok) return null;
+  const b = new Uint8Array(await r.arrayBuffer());
+  const type = new TextDecoder().decode(b.slice(12, 44)).trim();
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(44));
+  return { type, bytes: new Uint8Array(plain) };
+}
+export const randomKeyHex = () => b2h(crypto.getRandomValues(new Uint8Array(32)));

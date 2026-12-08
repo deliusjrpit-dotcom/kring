@@ -256,8 +256,16 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeShe
 
 // ---------------------------------------------------------------- posts
 const musicChip = (m, cls = '') => m ? `<button class="music-chip ${cls}" data-a="music" data-m="${esc(JSON.stringify(m))}">${ic('i-music')}<span>${esc(m.title)}${m.artist ? ' · ' + esc(m.artist) : ''}</span></button>` : '';
+// Official embed players for Spotify, SoundCloud and YouTube Music (privacy-enhanced youtube-nocookie).
+function musicEmbed(m, mini = false) {
+  if (m.type === 'spotify') return `<iframe class="spotify ${mini ? 'mini' : ''}" src="https://open.spotify.com/embed/track/${esc(m.id)}?utm_source=kring${mini ? '&theme=0' : ''}" height="${mini ? 80 : 152}" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify"></iframe>`;
+  if (m.type === 'soundcloud') return `<iframe class="spotify ${mini ? 'mini' : ''}" src="https://w.soundcloud.com/player/?url=${encodeURIComponent(m.url)}&color=%23ff2e63&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&visual=false" height="${mini ? 80 : 120}" allow="autoplay" loading="lazy" title="SoundCloud"></iframe>`;
+  if (m.type === 'youtube') return `<iframe class="yt ${mini ? 'mini' : ''}" src="https://www.youtube-nocookie.com/embed/${esc(m.id)}?rel=0&modestbranding=1" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen loading="lazy" title="YouTube"></iframe>`;
+  return '';
+}
 function openMusic(m) {
   if (!m) return;
+  if (m.type === 'soundcloud' || m.type === 'youtube') { openSheet(`<h3>${ic('i-music')} ${esc(m.title)}</h3><div class="body">${musicEmbed(m)}<p class="muted small center">${t(m.type === 'youtube' ? 'yt_note' : 'sc_note')}</p></div>`); return; }
   if (m.type === 'spotify') {
     openSheet(`<h3>${ic('i-music')} ${esc(m.title)}</h3><div class="body"><iframe class="spotify" src="https://open.spotify.com/embed/track/${esc(m.id)}?utm_source=kring" height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" title="Spotify"></iframe>
       <p class="muted small center">${t('spotify_note')}</p></div>`);
@@ -299,6 +307,7 @@ function postCard(p) {
     <div class="post-t">
       ${p.likes ? `<div class="likes" data-likes="${p.id}">${t(p.likes === 1 ? 'likes_one' : 'likes_n', { n: nf(p.likes) })}</div>` : `<div class="likes" data-likes="${p.id}" hidden></div>`}
       ${p.caption ? `<div class="cap"><a href="#/u/${esc(u.username)}"><b>${esc(u.username)}</b></a> ${richText(p.caption)}</div>` : ''}
+      ${p.tags?.length ? `<div class="tagline">${ic('i-at')} ${t('with_people')} ${p.tags.map((x) => `<a href="#/u/${esc(x.username)}">${esc(x.username)}</a>`).join(', ')}</div>` : ''}
       ${p.comments ? `<button class="more-link" data-a="comments" data-id="${p.id}">${t(p.comments === 1 ? 'view_comment' : 'view_comments', { n: nf(p.comments) })}</button>` : ''}
       <div class="time">${esc(ago(p.createdAt))}${p.status !== 'ready' ? ' · ' + esc(t('status_' + p.status)) : ''}</div>
     </div>
@@ -379,12 +388,14 @@ async function postMenu(id, el) {
       <button class="menu-li red" data-m="report">${ic('i-shield')}${t('report')}</button>
       <button class="menu-li" data-m="user">${av(p.user, 24)}${t('view_profile')}</button>
       <button class="menu-li red" data-m="block">${t('block_user', { u: p.user.username })}</button>`}
+    ${p.tags?.some((x) => x.id === S.me.id) ? `<button class="menu-li" data-m="untag">${ic('i-at')}${t('remove_my_tag')}</button>` : ''}
     <button class="menu-li" data-m="copy">${ic('i-share')}${t('copy_link')}</button>
     ${mod && !p.mine ? `<button class="menu-li red" data-m="moddelete">${ic('i-hq')}${t('mod_delete')}</button>` : ''}
     <button class="menu-li" data-a="close-sheet">${t('cancel')}</button></div>`);
   b.onclick = async (e) => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
     if (m === 'copy') { closeSheet(); sharePost(id); }
+    if (m === 'untag') { closeSheet(); await api(`/api/posts/${id}/tag`, { method: 'DELETE' }); toast(t('done')); render(); }
     if (m === 'user') { closeSheet(); go('/u/' + p.user.username); }
     if (m === 'report') reportSheet('post', id);
     if (m === 'block') { closeSheet(); blockUser(p.user); }
@@ -559,6 +570,28 @@ async function loadMoments() {
       return `<button class="mo" data-a="moments" data-uid="${g.user.id}"><span class="ring ${isSeen ? 'seen' : ''}">${av(g.user, 60)}</span><span>${g.user.id === S.me.id ? t('you') : esc(g.user.username)}</span></button>`; }).join('')}`;
 }
 
+// ---------------------------------------------------------------- story stickers
+const WEATHER_ICON = (c) => (c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 67 ? '🌧️' : c <= 77 ? '❄️' : c <= 82 ? '🌦️' : c <= 86 ? '🌨️' : '⛈️');
+function stickerInner(s, post) {
+  switch (s.type) {
+    case 'location': return `${ic('i-pin')}<span>${esc(s.text)}</span>`;
+    case 'weather': return `<span class="big">${WEATHER_ICON(s.code)}</span><span><b>${s.temp}°C</b>${s.place ? `<small>${esc(s.place)}</small>` : ''}</span>`;
+    case 'time': return `${ic('i-clock')}<span>${esc(s.text)}</span>`;
+    case 'mention': return `<span>@${esc(s.text)}</span>`;
+    case 'hashtag': return `<span>#${esc(s.text)}</span>`;
+    case 'emoji': return `<span class="emoji">${esc(s.text)}</span>`;
+    case 'poll': {
+      const total = (s.counts || []).reduce((a, b) => a + b, 0), voted = s.mine !== null && s.mine !== undefined;
+      return `<b class="q">${esc(s.q)}</b>${s.options.map((o, i) => `<button class="opt ${s.mine === i ? 'mine' : ''}" data-vote="${i}" ${post ? '' : 'disabled'}>${voted || !post ? `<i style="width:${total ? Math.round(((s.counts?.[i] || 0) / total) * 100) : 0}%"></i>` : ''}<span>${esc(o)}</span>${voted ? `<em>${total ? Math.round((s.counts[i] / total) * 100) : 0}%</em>` : ''}</button>`).join('')}`;
+    }
+    default: return `<span>${esc(s.text || '')}</span>`;
+  }
+}
+function stickerHTML(s, i, { post = null, edit = false } = {}) {
+  const tag = s.type === 'mention' && !edit ? 'a' : 'div';
+  const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'hashtag' && !edit ? '' : '';
+  return `<${tag} class="stk stk-${s.type} st${s.style || 0}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
+}
 // ---------------------------------------------------------------- moments viewer
 // Album recap: a full-screen slideshow with a Kring Sound, made in the browser.
 function playRecap(r) {
@@ -601,9 +634,11 @@ function showMoment() {
     <div class="mv-head">${av(g.user, 34)}<a href="#/u/${esc(g.user.username)}" style="color:#fff">${nameTag(g.user)}</a><span style="opacity:.75;font-size:13px">${esc(ago(p.createdAt))}</span><span class="grow"></span>
       ${g.user.id === S.me.id ? `<button class="ib" data-mv="del" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-mv="report" aria-label="${t('report')}">${ic('i-dots')}</button>`}
       <button class="ib" data-mv="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
-    <div class="mv-media" data-mv="tap">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (p.music?.type === 'sound' && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}</div>
+    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (p.music?.type === 'sound' && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
+      ${(p.stickers || []).map((st, i) => stickerHTML(st, i, { post: p })).join('')}</div></div>
+    ${p.tags?.length ? `<div class="mv-tags">${p.tags.map((u) => `<a href="#/u/${esc(u.username)}">${av(u, 22)}${esc(u.username)}</a>`).join('')}</div>` : ''}
     ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}
-    ${p.music ? `<div class="mv-music">${p.music.type === 'spotify' ? `<iframe class="spotify mini" src="https://open.spotify.com/embed/track/${esc(p.music.id)}?utm_source=kring&theme=0" height="80" allow="autoplay; clipboard-write; encrypted-media" loading="lazy" title="Spotify"></iframe>` : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
+    ${p.music ? `<div class="mv-music">${p.music.type !== 'sound' ? musicEmbed(p.music, true) : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
   const mva = v.querySelector('#mva'); if (mva) { mva.muted = false; mva.play().catch(() => {}); }
   const seen = LS.get('kring-seen', {}); seen[g.user.id] = Math.max(seen[g.user.id] || 0, p.createdAt); LS.set('kring-seen', seen);
   const bar = v.querySelector(`.mv-bars i:nth-child(${mv.i + 1}) b`);
@@ -615,6 +650,13 @@ function showMoment() {
     if (k === 'close') closeViewer();
     else if (k === 'del') { clearTimeout(mv.timer); if (await confirmSheet(t('delete'), t('delete_post_q'), t('delete'))) { await api('/api/posts/' + p.id, { method: 'DELETE' }).catch(() => {}); closeViewer(); } else showMoment(); }
     else if (k === 'report') { clearTimeout(mv.timer); reportSheet('post', p.id); }
+    else if (e.target.closest('[data-vote]')) {
+      e.stopPropagation(); clearTimeout(mv.timer);
+      const btn = e.target.closest('[data-vote]'), el = btn.closest('.stk');
+      try { const r = await api(`/api/posts/${p.id}/vote`, { method: 'POST', body: { option: Number(btn.dataset.vote) } }); const idx = Number(el.dataset.stk); p.stickers[idx] = r.poll; el.innerHTML = stickerInner(r.poll, p); } catch (err) { toast(errText(err)); }
+      mv.timer = setTimeout(() => stepMoment(1), 4000);
+    }
+    else if (e.target.closest('a.stk')) { closeViewer(); }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
@@ -808,10 +850,16 @@ route(/^\/create$/, async () => {
   const stepDetails = () => {
     const url = URL.createObjectURL(draft.blob || draft.file);
     const audLabel = draft.audience === 'circle' ? (S.circles?.find((c) => c.id === draft.circleId)?.name || '') : draft.audience === 'album' ? (S.albumsCache?.find((a) => a.id === draft.albumId)?.title || t('aud_album')) : t('aud_' + draft.audience);
-    $('#cv').innerHTML = `<div class="preview">${draft.isVideo ? `<video src="${url}" controls playsinline muted></video>` : `<img src="${url}" alt="">`}</div>
+    draft.stickers = draft.stickers || []; draft.tags = draft.tags || [];
+    const ar = draft.isVideo ? (draft.meta ? draft.meta.width + '/' + draft.meta.height : '9/16') : draft.dims ? draft.dims : '1/1';
+    $('#cv').innerHTML = `<div class="seg kind-seg" style="margin:12px 16px 0">${['post', 'moment'].map((k) => `<button data-kind="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
+      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar}">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img src="${url}" alt="">`}
+        ${draft.stickers.map((st, i) => stickerHTML(st, i, { edit: true })).join('')}</div>
+        ${draft.kind === 'moment' ? `<button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button>` : ''}</div>
       <div class="pad" style="padding-top:4px"><textarea class="input" id="cap" maxlength="2200" placeholder="${t(draft.kind === 'moment' ? 'cap_moment' : 'cap_placeholder')}">${esc(draft.caption || '')}</textarea>
       <div class="small muted" style="text-align:end" id="capn">0/2200</div></div>
       ${draft.kind === 'post' ? optRow('aud', draft.audience === 'public' ? 'i-globe' : draft.audience === 'followers' ? 'i-users' : draft.audience === 'album' ? 'i-album' : 'i-ring', t('audience'), esc(audLabel)) : ''}
+      ${optRow('tags', 'i-at', t('tag_people'), draft.tags.length ? esc(draft.tags.map((x) => '@' + x).join(', ')) : t('tag_people_hint'))}
       ${optRow('country', 'i-flag', t('passport_add'), draft.country ? `${flag(draft.country, 16)} ${esc(countryName(draft.country))}` : t('passport_hint'))}
       ${draft.kind === 'post' ? optRow('capsule', 'i-capsule', t('capsule'), draft.unlockAt ? t('capsule_opens', { date: dateStr(draft.unlockAt) }) : t('capsule_hint')) : ''}
       ${optRow('music', 'i-music', t('add_music'), draft.music ? esc(draft.music.title + (draft.music.artist ? ' · ' + draft.music.artist : '')) : t(draft.isVideo ? 'add_music_hint_video' : 'add_music_hint'))}
@@ -819,9 +867,13 @@ route(/^\/create$/, async () => {
       <div class="pad"><div class="bar" id="bar" hidden><i></i></div><button class="btn primary block" id="share">${t(draft.kind === 'moment' ? 'share_moment' : draft.isVideo ? 'share_reel' : 'share')}</button>
       <button class="btn block" id="chg" style="margin-top:8px">${t('change_media')}</button></div>`;
     const cap = $('#cap'); cap.oninput = () => { draft.caption = cap.value; $('#capn').textContent = cap.value.length + '/2200'; }; cap.oninput();
-    $('#chg').onclick = () => { draft.file = draft.blob = null; stepPick(); };
+    $('#chg').onclick = () => { draft.file = draft.blob = null; draft.stickers = []; stepPick(); };
+    $$('[data-kind]').forEach((b) => (b.onclick = () => { draft.kind = b.dataset.kind; if (draft.kind === 'moment') draft.audience = 'followers'; else draft.audience = draft.albumId ? 'album' : 'public'; stepDetails(); }));
+    if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; }; im.src = url; }
+    $('#stkadd')?.addEventListener('click', () => stickerTray((st) => { draft.stickers.push({ x: 0.5, y: 0.45, scale: 1, rot: 0, style: 0, ...st }); stepDetails(); }));
+    bindStickerEditor($('#frame'), draft.stickers, () => stepDetails());
     $('#aigen').onchange = (e) => { draft.aiGenerated = e.target.checked; };
-    $$('[data-o]').forEach((b) => (b.onclick = () => ({ aud: audienceSheet, country: () => countrySheet((c) => { draft.country = c; stepDetails(); }, !!draft.country), capsule: capsuleSheet,
+    $$('[data-o]').forEach((b) => (b.onclick = () => ({ tags: () => tagSheet(draft.tags, (list) => { draft.tags = list; stepDetails(); }), aud: audienceSheet, country: () => countrySheet((c) => { draft.country = c; stepDetails(); }, !!draft.country), capsule: capsuleSheet,
       music: () => musicSheet({ sounds: true, video: draft.isVideo, current: draft.music, keepOriginal: draft.keepOriginal }, (m, keep) => { draft.music = m; draft.keepOriginal = keep; stepDetails(); }) })[b.dataset.o]()));
     $('#share').onclick = submit;
   };
@@ -851,6 +903,8 @@ route(/^\/create$/, async () => {
     const btn = $('#share'); btn.disabled = true; $('#bar').hidden = false;
     const fd = new FormData();
     fd.append('caption', draft.caption || ''); fd.append('kind', draft.kind);
+    if (draft.kind === 'moment' && draft.stickers?.length) fd.append('stickers', JSON.stringify(draft.stickers));
+    if (draft.tags?.length) fd.append('tags', JSON.stringify(draft.tags));
     fd.append('audience', draft.kind === 'moment' ? 'followers' : draft.audience);
     if (draft.circleId) fd.append('circleId', draft.circleId); if (draft.albumId) fd.append('albumId', draft.albumId);
     if (draft.country) fd.append('country', draft.country); if (draft.unlockAt && draft.kind === 'post') fd.append('unlockAt', draft.unlockAt);
@@ -869,6 +923,85 @@ route(/^\/create$/, async () => {
   };
   stepPick();
 });
+// Drag stickers around; tap to change the style; × to remove.
+function bindStickerEditor(frame, list, rerender) {
+  if (!frame) return;
+  frame.querySelectorAll('[data-stk]').forEach((el) => {
+    const i = Number(el.dataset.stk); let start = null, moved = false;
+    el.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-stkx]')) return; e.preventDefault(); el.setPointerCapture(e.pointerId); start = { x: e.clientX, y: e.clientY, sx: list[i].x, sy: list[i].y }; moved = false; });
+    el.addEventListener('pointermove', (e) => {
+      if (!start) return; const r = frame.getBoundingClientRect();
+      const dx = (e.clientX - start.x) / r.width, dy = (e.clientY - start.y) / r.height;
+      if (Math.abs(dx) + Math.abs(dy) > 0.01) moved = true;
+      list[i].x = Math.max(0.05, Math.min(0.95, start.sx + dx)); list[i].y = Math.max(0.05, Math.min(0.95, start.sy + dy));
+      el.style.left = list[i].x * 100 + '%'; el.style.top = list[i].y * 100 + '%';
+    });
+    el.addEventListener('pointerup', () => { if (start && !moved && list[i].type !== 'poll') { list[i].style = ((list[i].style || 0) + 1) % 5; rerender(); } start = null; });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); list[i].scale = Math.max(0.5, Math.min(2.5, (list[i].scale || 1) * (e.deltaY < 0 ? 1.1 : 0.9))); el.style.transform = `translate(-50%,-50%) rotate(${list[i].rot || 0}deg) scale(${list[i].scale})`; }, { passive: false });
+  });
+  frame.querySelectorAll('[data-stkx]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); list.splice(Number(b.dataset.stkx), 1); rerender(); }));
+  // pinch to resize the last touched sticker
+  let pinch = null, target = null;
+  frame.addEventListener('touchstart', (e) => { const el = e.target.closest('[data-stk]'); if (el) target = Number(el.dataset.stk); if (e.touches.length === 2 && target !== null) pinch = { d: Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), s: list[target].scale || 1 }; }, { passive: true });
+  frame.addEventListener('touchmove', (e) => { if (!pinch || e.touches.length !== 2) return; const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY); list[target].scale = Math.max(0.5, Math.min(2.5, pinch.s * d / pinch.d)); const el = frame.querySelector(`[data-stk="${target}"]`); if (el) el.style.transform = `translate(-50%,-50%) rotate(${list[target].rot || 0}deg) scale(${list[target].scale})`; }, { passive: true });
+  frame.addEventListener('touchend', () => { pinch = null; });
+}
+const getPosition = () => new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('no_geo')); navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }); });
+function stickerTray(onAdd) {
+  const b = openSheet(`<h3>${t('stickers')}</h3><div class="body"><div class="stk-tray">
+    ${[['location', 'i-pin'], ['weather', 'i-sun'], ['time', 'i-clock'], ['mention', 'i-at'], ['hashtag', 'i-hash'], ['poll', 'i-poll'], ['text', 'i-text']].map(([k, i]) => `<button data-st="${k}">${ic(i)}<span>${t('stk_' + k)}</span></button>`).join('')}</div>
+    <div class="emoji-row">${['😍', '🔥', '😂', '🥳', '❤️', '✨', '🌍', '🇪🇺', '📍', '🎉', '😎', '🙌'].map((e) => `<button data-emo="${e}">${e}</button>`).join('')}</div></div>`);
+  const ask = (title, fields, cb) => {
+    const s2 = openSheet(`<h3>${title}</h3><div class="body">${fields.map((f, i) => `<input class="input" id="sf${i}" maxlength="${f.max || 60}" placeholder="${esc(f.ph)}" style="margin-bottom:8px">`).join('')}<button class="btn primary block" id="sfok">${t('add')}</button></div>`);
+    s2.querySelector('#sf0')?.focus();
+    s2.querySelector('#sfok').onclick = () => { const vals = fields.map((_, i) => $('#sf' + i).value.trim()); closeSheet(); cb(vals); };
+  };
+  b.onclick = async (e) => {
+    const em = e.target.closest('[data-emo]'); if (em) { closeSheet(); return onAdd({ type: 'emoji', text: em.dataset.emo }); }
+    const k = e.target.closest('[data-st]')?.dataset.st; if (!k) return;
+    if (k === 'time') { closeSheet(); return onAdd({ type: 'time', text: new Date().toLocaleTimeString(S.lang, { hour: '2-digit', minute: '2-digit' }) }); }
+    if (k === 'text') return ask(t('stk_text'), [{ ph: t('stk_text_ph'), max: 80 }], ([v]) => v && onAdd({ type: 'text', text: v }));
+    if (k === 'hashtag') return ask(t('stk_hashtag'), [{ ph: '#zomer', max: 40 }], ([v]) => v && onAdd({ type: 'hashtag', text: v.replace(/^#+/, '') }));
+    if (k === 'poll') return ask(t('stk_poll'), [{ ph: t('poll_q'), max: 80 }, { ph: t('poll_yes'), max: 30 }, { ph: t('poll_no'), max: 30 }], ([q, a, c]) => q && onAdd({ type: 'poll', q, options: [a || t('poll_yes'), c || t('poll_no')], x: 0.5, y: 0.6 }));
+    if (k === 'mention') return tagSheet([], (list) => { closeSheet(); if (list[0]) onAdd({ type: 'mention', text: list[0] }); }, { single: true });
+    if (k === 'location' || k === 'weather') return placeSheet(k, onAdd);
+  };
+}
+function placeSheet(kind, onAdd) {
+  const b = openSheet(`<h3>${t(kind === 'weather' ? 'stk_weather' : 'stk_location')}</h3><div class="body">
+    <button class="btn block primary" id="here">${ic('i-pin')} ${t('use_my_location')}</button>
+    <p class="muted small center">${t('or')}</p><input class="input" id="pq" type="search" placeholder="${t('search_place')}" autocomplete="off"><div class="list" id="pl" style="margin:8px -16px"></div>
+    <p class="hint">${t('location_privacy')}</p></div>`);
+  const add = (place, weather) => { closeSheet(); if (kind === 'weather') { if (!weather) return toast(t('weather_unavailable')); onAdd({ type: 'weather', temp: weather.temp, code: weather.code, place: place?.name || '' }); } else { const name = place?.name || place?.region; if (!name) return toast(t('location_denied')); onAdd({ type: 'location', text: name, country: place.country }); } };
+  b.querySelector('#here').onclick = async () => {
+    b.querySelector('#here').disabled = true;
+    try { const c = await getPosition(); const r = await api(`/api/geo/here?lat=${c.latitude}&lon=${c.longitude}`); add(r.place || { name: '' }, r.weather); }
+    catch { toast(t('location_denied')); b.querySelector('#here').disabled = false; }
+  };
+  let tm; b.querySelector('#pq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(async () => {
+    const q = e.target.value.trim(); if (q.length < 2) return ($('#pl').innerHTML = '');
+    try { const { places } = await api('/api/geo/search?q=' + encodeURIComponent(q)); $('#pl').innerHTML = places.map((p, i) => `<button class="li" style="width:100%;text-align:left" data-pi="${i}">${p.country ? flag(p.country, 20) : ic('i-pin')}<div class="t"><b>${esc(p.name)}</b><small>${esc([p.region, countryName(p.country)].filter(Boolean).join(', '))}</small></div></button>`).join('');
+      $('#pl').onclick = async (ev) => { const x = ev.target.closest('[data-pi]'); if (!x) return; const p = places[Number(x.dataset.pi)]; let w = null; if (kind === 'weather') { try { w = (await api(`/api/geo/weather?lat=${p.lat}&lon=${p.lon}`)).weather; } catch {} } add(p, w); };
+    } catch {}
+  }, 300); };
+}
+// Pick people to tag (only people who allow it can be picked).
+function tagSheet(current, onDone, { single = false } = {}) {
+  const sel = [...current];
+  const b = openSheet(`<h3>${t(single ? 'stk_mention' : 'tag_people')}</h3><div class="body"><input class="input" id="tq" type="search" placeholder="${t('search_users')}" autocomplete="off" autocapitalize="off">
+    <div class="chips" id="tsel" style="margin-top:8px"></div><div class="list" id="tl" style="margin:4px -16px"></div>${single ? '' : `<button class="btn primary block" id="tok">${t('done')}</button>`}</div>`);
+  const drawSel = () => { $('#tsel').innerHTML = sel.map((u) => `<button class="chip" data-un="${esc(u)}">@${esc(u)} ×</button>`).join(''); };
+  drawSel();
+  let tm; b.querySelector('#tq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(async () => {
+    const q = e.target.value.trim(); if (!q) return ($('#tl').innerHTML = '');
+    try { const { users } = await api('/api/tag-search?q=' + encodeURIComponent(q)); $('#tl').innerHTML = users.map((u) => `<button class="li" style="width:100%;text-align:left" data-tu="${esc(u.username)}" ${u.canTag ? '' : 'disabled'}>${av(u, 34)}<div class="t">${nameTag(u)}<small>${u.canTag ? esc(u.displayName) : t('cannot_tag')}</small></div></button>`).join(''); } catch {}
+  }, 250); };
+  b.onclick = (e) => {
+    const u = e.target.closest('[data-tu]'); if (u && !u.disabled) { if (single) return onDone([u.dataset.tu]); if (!sel.includes(u.dataset.tu) && sel.length < 20) sel.push(u.dataset.tu); drawSel(); }
+    const x = e.target.closest('[data-un]'); if (x) { sel.splice(sel.indexOf(x.dataset.un), 1); drawSel(); }
+    if (e.target.closest('#tok')) { closeSheet(); onDone(sel); }
+  };
+}
 // Crop & position: drag the photo inside the frame, zoom with the slider or mouse wheel.
 function cropImage(file, { shape = 'circle', outW = 400, outH = 400 } = {}) {
   return new Promise(async (resolve) => {
@@ -948,6 +1081,20 @@ function videoMeta(file) {
     v.src = url; v.load();
   });
 }
+// Five frames spread over a video, for AI Verify (the face from several sides).
+async function videoFrames(file, n = 5) {
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto';
+  const url = URL.createObjectURL(file); v.src = url;
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = rej; setTimeout(rej, 15000); v.load(); });
+  const d = isFinite(v.duration) ? v.duration : 5, out = [];
+  for (let i = 0; i < n; i++) {
+    await new Promise((res) => { v.onseeked = res; v.currentTime = Math.max(0.05, (d * (i + 0.5)) / n); });
+    const k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)); const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    out.push(await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.85)));
+  }
+  URL.revokeObjectURL(url); return out.filter(Boolean);
+}
 // Music picker: Spotify (link or search) and, for videos, Kring Sounds that get mixed into the spin.
 async function musicSheet({ sounds = false, video = true, current = null, keepOriginal = false, title } = {}, onPick) {
   let cfg = { spotifySearch: false }; try { cfg = await api('/api/music/config'); } catch {}
@@ -955,7 +1102,7 @@ async function musicSheet({ sounds = false, video = true, current = null, keepOr
   let list = []; if (sounds) { try { list = (await api('/api/sounds')).sounds; } catch {} }
   const tab = sounds ? 'sounds' : 'spotify';
   const b = openSheet(`<h3>${esc(title || t('add_music'))}</h3><div class="body">
-    ${sounds ? `<div class="seg" style="margin-bottom:12px"><button data-mt="sounds" class="on">Kring Sounds</button><button data-mt="spotify">Spotify</button></div>` : ''}
+    ${sounds ? `<div class="seg" style="margin-bottom:12px"><button data-mt="sounds" class="on">Kring Sounds</button><button data-mt="spotify">${t('music_links')}</button></div>` : ''}
     <div id="mt-sounds" ${tab === 'sounds' ? '' : 'hidden'}>
       <p class="muted small" style="margin-top:0">${t('sounds_intro')}</p>
       <div class="list" style="margin:0 -16px">${list.map((x) => `<div class="li"><button class="ib" data-play="${esc(x.url)}" aria-label="${t('preview')}">${ic('i-play')}</button><div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist || '')} · ${Math.round(x.duration || 0)}s</small></div><button class="btn sm ${current && current.type === 'sound' && current.id === x.id ? 'primary' : ''}" data-snd="${x.id}">${t('choose')}</button></div>`).join('') || `<p class="muted small pad">${t('no_sounds')}</p>`}</div>
@@ -967,7 +1114,8 @@ async function musicSheet({ sounds = false, video = true, current = null, keepOr
       ${cfg.spotifySearch ? `<input class="input" id="sq" type="search" placeholder="${t('search_song')}" autocomplete="off"><div class="list" id="sr" style="margin:8px -16px"></div><p class="muted small center">${t('or')}</p>`
         : `<div class="spot-steps"><div class="row"><input class="input grow" id="sqx" type="search" placeholder="${t('search_song')}" autocomplete="off"><a class="btn spotify-btn" id="sqgo" href="https://open.spotify.com/search" target="_blank" rel="noopener">${ic('i-search')}</a></div>
            <ol class="small muted"><li>${t('spot_step1')}</li><li>${t('spot_step2')}</li><li>${t('spot_step3')}</li></ol></div>`}
-      <label class="field"><span>${t('spotify_link')}</span><div class="row"><input class="input grow" id="sl" placeholder="https://open.spotify.com/track/…" autocomplete="off"><button class="btn" id="paste" type="button">${t('paste')}</button></div></label>
+      <div class="svc-row"><a class="svc sp" href="https://open.spotify.com/search" target="_blank" rel="noopener">Spotify</a><a class="svc sc" href="https://soundcloud.com/search" target="_blank" rel="noopener">SoundCloud</a><a class="svc yt" href="https://music.youtube.com/search" target="_blank" rel="noopener">YouTube Music</a></div>
+      <label class="field"><span>${t('music_link')}</span><div class="row"><input class="input grow" id="sl" placeholder="${t('music_link_ph')}" autocomplete="off"><button class="btn" id="paste" type="button">${t('paste')}</button></div></label>
       <button class="btn block spotify-btn" id="slb">${t('add_link')}</button>
       ${sounds ? `<p class="hint" style="margin-top:10px">${t('spotify_video_note')}</p>` : ''}
     </div>
@@ -983,10 +1131,10 @@ async function musicSheet({ sounds = false, video = true, current = null, keepOr
     if (e.target.closest('#slb')) { try { const r = await api('/api/music/lookup?url=' + encodeURIComponent($('#sl').value.trim())); done(r.track); } catch (err) { toast(errText(err)); } }
   };
   $('#spcon')?.addEventListener('click', async () => { try { location.href = (await api('/api/spotify/connect', { method: 'POST' })).url; } catch (err) { toast(errText(err)); } });
-  $('#sqx')?.addEventListener('input', (e) => { $('#sqgo').href = 'https://open.spotify.com/search/' + encodeURIComponent(e.target.value.trim()); });
+  $('#sqx')?.addEventListener('input', (e) => { const q = encodeURIComponent(e.target.value.trim()); $('#sqgo').href = 'https://open.spotify.com/search/' + q; const sp = $('.svc.sp'), sc = $('.svc.sc'), yt = $('.svc.yt'); if (sp) sp.href = 'https://open.spotify.com/search/' + q; if (sc) sc.href = 'https://soundcloud.com/search?q=' + q; if (yt) yt.href = 'https://music.youtube.com/search?q=' + q; });
   $('#sqx')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#sqgo').click(); } });
-  $('#paste')?.addEventListener('click', async () => { try { $('#sl').value = (await navigator.clipboard.readText()).trim(); if (/spotify/.test($('#sl').value)) $('#slb').click(); } catch { toast(t('paste_manual')); } });
-  $('#sl')?.addEventListener('paste', () => setTimeout(() => { if (/open\.spotify\.com\/(intl-[a-z]+\/)?track\//.test($('#sl').value)) $('#slb').click(); }, 50));
+  $('#paste')?.addEventListener('click', async () => { try { $('#sl').value = (await navigator.clipboard.readText()).trim(); if (/spotify|soundcloud|youtu/.test($('#sl').value)) $('#slb').click(); } catch { toast(t('paste_manual')); } });
+  $('#sl')?.addEventListener('paste', () => setTimeout(() => { if (/open\.spotify\.com\/(intl-[a-z]+\/)?track\/|soundcloud\.com\/|youtu\.?be/.test($('#sl').value)) $('#slb').click(); }, 50));
   let tm; $('#sq')?.addEventListener('input', (e) => { clearTimeout(tm); tm = setTimeout(async () => {
     const q = e.target.value.trim(); if (!q) return ($('#sr').innerHTML = '');
     try { const { tracks } = await api('/api/music/search?q=' + encodeURIComponent(q)); $('#sr').innerHTML = tracks.map((x) => `<button class="li" style="width:100%;text-align:left" data-track="${esc(JSON.stringify(x))}">${x.thumb ? `<img class="thumb" src="${esc(x.thumb)}" alt="">` : ic('i-music')}<div class="t"><b>${esc(x.title)}</b><small>${esc(x.artist)}</small></div></button>`).join(''); } catch {}
@@ -1009,7 +1157,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
   const u = d.user, me = u.id === S.me.id;
   if (list) return userListView(u, list, d);
   const tab = S.query.get('tab') || 'grid';
-  const tabs = [['grid', 'i-grid'], ['reels', 'i-reels'], ['reposts', 'i-repeat'], ['passport', 'i-flag'], ...(me ? [['saved', 'i-save']] : [])];
+  const tabs = [['grid', 'i-grid'], ['reels', 'i-reels'], ['reposts', 'i-repeat'], ['tagged', 'i-at'], ['passport', 'i-flag'], ...(me ? [['saved', 'i-save']] : [])];
   $('#pv').innerHTML = `${u.banner ? `<div class="prof-banner"><img src="${esc(u.banner)}" alt=""></div>` : ''}<div class="prof ${u.banner ? 'has-banner' : ''}">
       <div class="prof-top"><span class="prof-av">${av(u, 86)}</span>
         <div class="prof-stats"><button><b>${nf(d.counts.posts)}</b><span>${t('posts')}</span></button>
@@ -1047,6 +1195,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
   if (tab === 'reels') { const rs = d.posts.filter((p) => p.isVideo); tv.innerHTML = rs.length ? `<div class="grid3 tall">${rs.map(gridCell).join('')}</div>` : empty('i-reels', t('no_reels'), ''); }
   if (tab === 'saved') { const { posts } = await api('/api/saved'); tv.innerHTML = posts.length ? `<div class="grid3">${posts.map(gridCell).join('')}</div>` : empty('i-save', t('no_saved'), t('no_saved_text')); }
   if (tab === 'passport') tv.innerHTML = passportHTML(d.passport, me);
+  if (tab === 'tagged') { const { posts } = await api(`/api/users/${u.id}/tagged`); tv.innerHTML = posts.length ? `<div class="grid3">${posts.map(gridCell).join('')}</div>` : empty('i-at', t('no_tagged'), ''); }
   if (tab === 'reposts') { const { posts } = await api(`/api/users/${u.id}/reposts`); tv.innerHTML = posts.length ? `<div class="grid3">${posts.map(gridCell).join('')}</div>` : empty('i-repeat', t('no_reposts'), me ? t('no_reposts_me') : ''); }
 });
 function passportHTML(pp, me) {
@@ -1099,6 +1248,9 @@ route(/^\/notifications$/, async () => {
       case 'reply': return t('n_reply', { u: who, text: esc(n.text || '') });
       case 'comment_like': return t('n_comment_like', { u: who });
       case 'repost': return t('n_repost', { u: who });
+      case 'tagged': return t('n_tagged', { u: who });
+      case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
+      case 'mention_comment': return t('n_mention_comment', { u: who, text: esc(n.text || '') });
       case 'failed': return t('n_failed');
       default: return esc(n.type);
     }
@@ -1213,6 +1365,7 @@ route(/^\/settings$/, async () => {
     ${me.role !== 'user' ? `<div class="sect">Kring HQ</div>${li('#/hq', 'i-hq', 'Kring HQ', t('hq_sub'))}` : ''}
     <div class="sect">${t('your_account')}</div>
     ${li('#/settings/edit', 'i-users', t('edit_profile'))}
+    <label class="menu-li">${ic('i-at')}<span class="grow">${t('who_can_tag')}<small>${t('who_can_tag_sub')}</small></span><select class="input" id="atag" style="width:auto;min-height:38px">${['everyone', 'following', 'nobody'].map((k) => `<option value="${k}" ${(me.allowTags || 'everyone') === k ? 'selected' : ''}>${t('tag_' + k)}</option>`).join('')}</select></label>
     <label class="menu-li">${ic('i-lock')}<span class="grow">${t('private_account')}<small>${t('private_sub')}</small></span><span class="switch"><input type="checkbox" id="priv" ${me.private ? 'checked' : ''}><i></i></span></label>
     <label class="menu-li">${ic('i-reels')}<span class="grow">${t('chrono_feed')}<small>${t('chrono_feed_sub')}</small></span><span class="switch"><input type="checkbox" id="chrono" ${me.chronoFeed ? 'checked' : ''}><i></i></span></label>
     ${li('#/settings/circles', 'i-ring', t('circles'), t('circles_sub'))}
@@ -1241,6 +1394,7 @@ route(/^\/settings$/, async () => {
     <button class="menu-li" id="logout">${ic('i-logout')}<span class="grow">${t('logout')}</span></button>
     ${li('#/settings/delete', 'i-trash', t('delete_account'), '', 'red')}
     <p class="center muted small pad">Kring · ${t('made_in_europe')} 🇪🇺</p>`);
+  $('#atag').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { allowTags: e.target.value } }); S.me.allowTags = e.target.value; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#priv').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { private: e.target.checked } }); S.me.private = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#chrono').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { chronoFeed: e.target.checked } }); S.me.chronoFeed = e.target.checked; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
   $('#lang').onchange = async (e) => { setLang(e.target.value); try { await api('/api/me', { method: 'PATCH', body: { lang: e.target.value } }); S.me.lang = e.target.value; } catch {} render(); };
@@ -1378,8 +1532,36 @@ route(/^\/settings\/verify$/, async () => {
     <label class="field"><span>${t('verify_category')}</span><select class="input" id="vc">${['creator', 'artist', 'athlete', 'public_figure', 'journalist', 'brand', 'organisation', 'other'].map((c) => `<option value="${c}">${esc(t('cat_' + c))}</option>`).join('')}</select></label>
     <label class="field"><span>${t('verify_reason')}</span><textarea class="input" id="vr" maxlength="800" placeholder="${t('verify_reason_ph')}"></textarea></label>
     <label class="field"><span>${t('verify_links')}</span><textarea class="input" id="vl" maxlength="800" placeholder="https://youtube.com/@…&#10;https://tiktok.com/@…"></textarea></label>
-    <p class="hint">${t('verify_links_hint')}</p><div class="err" id="err"></div><button class="btn primary block" id="go">${t('send_request')}</button>`;
-  $('#go').onclick = async () => { try { await api('/api/verify', { method: 'POST', body: { category: $('#vc').value, reason: $('#vr').value, links: $('#vl').value } }); toast(t('verify_sent')); render(); } catch (e) { $('#err').textContent = errText(e); } };
+    <p class="hint">${t('verify_links_hint')}</p>
+    <div class="proof"><div class="proof-h">${ic('i-camera')}<b>${t('verify_video')}</b></div>
+      <ol class="small">${['vv1', 'vv2', 'vv3', 'vv4'].map((k) => `<li>${t(k)}</li>`).join('')}</ol>
+      <label class="btn block" id="vvl">${ic('i-camera')} <span id="vvt">${t('verify_video_btn')}</span><input type="file" accept="video/*" capture="user" id="vvf" hidden></label></div>
+    <div class="proof"><div class="proof-h">${ic('i-badge')}<b>${t('verify_doc')}</b></div>
+      <p class="small muted">${t('verify_doc_text')}</p>
+      <label class="btn block" id="vdl">${ic('i-camera')} <span id="vdt">${t('verify_doc_btn')}</span><input type="file" accept="image/*" id="vdf" hidden></label></div>
+    <p class="hint">${t('verify_privacy')}</p>
+    <label class="row" style="align-items:flex-start;gap:10px;margin:10px 0"><input type="checkbox" id="vcons" style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('verify_consent')}</span></label>
+    <div class="bar" id="vbar" hidden><i></i></div><div class="err" id="err"></div><button class="btn primary block" id="go">${t('send_request')}</button>`;
+  let vid = null, docBlob = null, vframes = [];
+  $('#vvf').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.size > 40 * 1024 * 1024) { toast(t('err_verify_video_big')); return; }
+    try { const m = await videoMeta(f); if (m.duration > 61) { toast(t('err_verify_video_long')); return; } vframes = await videoFrames(f, 5); } catch { toast(t('err_bad_video')); return; }
+    vid = f; $('#vvt').textContent = '✓ ' + t('verify_video_ok'); $('#vvl').classList.add('ok');
+  };
+  $('#vdf').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; try { docBlob = await shrink(f, 1800); $('#vdt').textContent = '✓ ' + t('verify_doc_ok'); $('#vdl').classList.add('ok'); } catch { toast(t('err_bad_image')); } };
+  $('#go').onclick = async () => {
+    if (!vid) return ($('#err').textContent = t('err_verify_video_needed'));
+    if (!docBlob) return ($('#err').textContent = t('err_verify_doc_needed'));
+    const fd = new FormData(); fd.append('category', $('#vc').value); fd.append('reason', $('#vr').value); fd.append('links', $('#vl').value);
+    if (!$('#vcons').checked) return ($('#err').textContent = t('err_verify_consent_needed'));
+    fd.append('video', vid, vid.name || 'verify.mp4'); fd.append('doc', docBlob, 'name.jpg'); fd.append('consentAi', '1');
+    for (const fr of vframes) fd.append('frames', fr, 'frame.jpg');
+    try { fd.append('docframe', await shrink(docBlob, 1024), 'doc-small.jpg'); } catch {}
+    $('#go').disabled = true; $('#vbar').hidden = false;
+    try { const r = await upload('/api/verify', fd, (p) => { $('#vbar i').style.width = Math.round(p * 100) + '%'; }); toast(t(r.result === 'approved' ? 'verify_ai_approved' : r.result === 'rejected' ? 'verify_ai_rejected' : 'verify_sent')); await refreshMe(); render(); }
+    catch (e) { $('#err').textContent = errText(e); $('#go').disabled = false; $('#vbar').hidden = true; }
+  };
 });
 route(/^\/settings\/plus$/, async () => {
   shell(topbar('Kring+') + `<div class="pad"><div class="pp-head" style="text-align:center;padding:30px 20px"><svg style="width:64px;height:64px"><use href="#logo"/></svg><b style="display:block;font-size:40px;margin-top:8px">Kring+</b><p style="margin:6px 0 0;opacity:.95">${t('plus_tagline')}</p></div>
@@ -1541,9 +1723,23 @@ async function hqVerify(box) {
     <div class="cap" style="margin-top:8px">${esc(r.reason)}</div>
     <div class="small" style="margin-top:6px">${r.links.split(/\s+/).filter((l) => /^https:\/\//.test(l)).map((l) => `<a href="${esc(l)}" target="_blank" rel="noopener nofollow" style="color:var(--blue);display:block;overflow-wrap:anywhere">${esc(l)}</a>`).join('') || esc(r.links)}</div>
     ${r.ai ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.ai)}</span></div>` : ''}
-    <input class="input" style="margin-top:10px" data-label="${r.id}" placeholder="${t('badge_label_ph')}" maxlength="40">
-    <div class="acts-row"><button class="btn sm blue" data-vd="approve" data-id="${r.id}">${ic('i-check')}${t('approve')}</button><button class="btn sm danger" data-vd="reject" data-id="${r.id}">${t('reject')}</button></div></div>`).join('') : empty('i-check', t('inbox_zero'), '');
+    ${r.aiCheck ? `<div class="report-ai">${ic('i-bot')}<span><b>AI Verify:</b> ${esc(r.aiCheck.summary || '')}${r.aiCheck.nameOnDocument ? ` · ${t('name_on_doc')}: <b>${esc(r.aiCheck.nameOnDocument)}</b>` : ''}</span></div>` : ''}
+    ${r.hasProof ? (S.me.role === 'owner' ? `<div class="proof-view" data-proof="${r.id}"><button class="btn sm" data-showproof="${r.id}">${ic('i-lock')} ${t('show_proof')}</button></div><p class="hint">${t('verify_check_hint')}</p>` : `<p class="hint">${t('verify_owner_only')}</p>`) : `<p class="hint" style="color:var(--danger)">${t('verify_no_proof')}</p>`}
+    ${S.me.role === 'owner' ? `<input class="input" style="margin-top:10px" data-label="${r.id}" placeholder="${t('badge_label_ph')}" maxlength="40">
+    <div class="acts-row"><button class="btn sm blue" data-vd="approve" data-id="${r.id}">${ic('i-check')}${t('approve')}</button><button class="btn sm danger" data-vd="reject" data-id="${r.id}">${t('reject')}</button></div>` : ''}</div>`).join('') : empty('i-check', t('inbox_zero'), '');
   box.onclick = async (e) => {
+    const sp = e.target.closest('[data-showproof]');
+    if (sp) {
+      const id = sp.dataset.showproof, holder = box.querySelector(`[data-proof="${id}"]`);
+      const vs = await api('/api/admin/vault');
+      if (!vs.unlocked) { if (!vs.set) return go('/hq/user/' + S.me.id); const pw = await new Promise((res) => { const s2 = openSheet(`<h3>${t('vault_locked')}</h3><div class="body"><input class="input" type="password" id="vpw" placeholder="${t('vault_password')}"><div style="height:8px"></div><button class="btn primary block" id="vpo">${t('vault_open')}</button></div>`); s2.querySelector('#vpo').onclick = () => { const v = $('#vpw').value; closeSheet(); res(v); }; }); try { await api('/api/admin/vault/unlock', { method: 'POST', body: { password: pw } }); } catch (err) { return toast(errText(err)); } }
+      try {
+        const get = async (w) => { const r = await fetch(`/api/admin/verify/${id}/${w}`, { headers: { 'x-kring': '1' } }); if (!r.ok) throw new Error('err'); return URL.createObjectURL(await r.blob()); };
+        const [vu, du] = await Promise.all([get('video'), get('doc')]);
+        holder.innerHTML = `<video src="${vu}" controls playsinline></video><a href="${du}" target="_blank" rel="noopener"><img src="${du}" alt=""></a>`;
+      } catch { toast(t('err_error')); }
+      return;
+    }
     const d = e.target.closest('[data-vd]'); if (!d) return;
     try { await api('/api/admin/verify/' + d.dataset.id, { method: 'POST', body: { decision: d.dataset.vd, label: $(`[data-label="${d.dataset.id}"]`).value } }); toast(t('done')); hqVerify(box); } catch (err) { toast(errText(err)); }
   };
