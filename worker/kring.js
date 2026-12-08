@@ -261,11 +261,14 @@ app.post('/api/import-owner', async (req, res) => {
 
 app.post('/api/login', async (req, res) => {
   const b = req.body || {};
-  const key = 'login:' + req.ip;
-  if (limited(key, 10, 15 * 60e3)) return fail(res, 429, 'too_many');
   const id = clean(b.login, 200).toLowerCase();
+  // Only wrong attempts count: 8 wrong tries for the same account from the same place = wait 10 minutes.
+  const key = 'loginfail:' + req.ip + ':' + id, t = now();
+  const fails = (buckets.get(key) || []).filter((x) => t - x < 10 * 60e3);
+  if (fails.length >= 8) return fail(res, 429, 'too_many');
   const u = get('SELECT * FROM users WHERE username = ? OR email = ?', id.replace(/^@/, ''), id);
-  if (!u || typeof b.password !== 'string' || !(await bcrypt.compare(b.password, u.pass_hash))) return fail(res, 401, 'wrong_login');
+  if (!u || typeof b.password !== 'string' || !(await bcrypt.compare(b.password, u.pass_hash))) { fails.push(t); buckets.set(key, fails); return fail(res, 401, 'wrong_login'); }
+  buckets.delete(key);
   setSession(req, res, u.id);
   res.json({ ok: true });
 });
