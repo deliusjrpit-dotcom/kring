@@ -360,7 +360,7 @@ const needBusiness = (req, res, next) => (business() ? next() : fail(res, 403, '
 app.get('/api/config', (req, res) => {
   const users = get('SELECT COUNT(*) n FROM users WHERE is_ai = 0').n;
   const b = business();
-  res.json({ mail: mailReady(ENV), business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
+  res.json({ discord: discordReady(), mail: mailReady(ENV), business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
 });
 app.get('/api/challenge', (req, res) => res.json(makeChallenge()));
 
@@ -527,7 +527,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, discord: !!u.discord_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -1971,6 +1971,41 @@ app.get('/api/auth/mastodon/callback', async (req, res) => {
     res.redirect('/#/mastodon/' + t);
   } catch { res.redirect('/#/login?err=mastodon'); }
 });
+// ---------- log in with Discord ----------
+// Works once the owner has added DISCORD_CLIENT_ID and the secret DISCORD_CLIENT_SECRET in Cloudflare.
+// Kring only asks Discord for your user ID and name (scope "identify") – no e-mail, servers or messages.
+const discordReady = () => !!(ENV.DISCORD_CLIENT_ID && ENV.DISCORD_CLIENT_SECRET);
+app.get('/api/auth/discord/start', (req, res) => {
+  if (!discordReady()) return res.redirect('/#/login?err=discord_off');
+  if (limited('disc:' + req.ip, 20, 3600e3)) return res.redirect('/#/login?err=discord');
+  const state = crypto.randomBytes(18).toString('hex'), redirect = originOf(req) + '/api/auth/discord/callback';
+  temp.set('oauth:' + state, { provider: 'discord', redirect, at: now(), link: req.query.link === '1' && req.user ? req.user.id : null }, 15 * 60e3);
+  res.set('Set-Cookie', `kring_oauth=${state}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=900${req.secure ? '; Secure' : ''}`);
+  res.redirect(`https://discord.com/oauth2/authorize?client_id=${encodeURIComponent(ENV.DISCORD_CLIENT_ID)}&response_type=code&scope=identify&prompt=none&redirect_uri=${encodeURIComponent(redirect)}&state=${state}`);
+});
+app.get('/api/auth/discord/callback', async (req, res) => {
+  const st = temp.get('oauth:' + String(req.query.state || ''));
+  temp.del('oauth:' + String(req.query.state || ''));
+  if (!st || st.provider !== 'discord' || cookie(req, 'kring_oauth') !== req.query.state || now() - st.at > 15 * 60e3 || !req.query.code) return res.redirect('/#/login?err=discord');
+  try {
+    const tokR = await fetch('https://discord.com/api/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: ENV.DISCORD_CLIENT_ID, client_secret: ENV.DISCORD_CLIENT_SECRET, grant_type: 'authorization_code', code: String(req.query.code), redirect_uri: st.redirect }), signal: AbortSignal.timeout(10000) });
+    const tok = await tokR.json(); if (!tok.access_token) throw new Error('token');
+    const me = await (await fetch('https://discord.com/api/users/@me', { headers: { authorization: 'Bearer ' + tok.access_token }, signal: AbortSignal.timeout(10000) })).json();
+    if (!me?.id) throw new Error('me');
+    const did = String(me.id);
+    if (st.link) { // link Discord to the account that is logged in
+      if (get('SELECT 1 x FROM users WHERE discord_id = ? AND id != ?', did, st.link)) return res.redirect('/#/settings?err=discord_taken');
+      run('UPDATE users SET discord_id = ? WHERE id = ?', did, st.link); return res.redirect('/#/settings?ok=discord');
+    }
+    const u = get('SELECT * FROM users WHERE discord_id = ?', did);
+    if (u) { if (!accountRoom(req, u.id)) return res.redirect('/#/login?err=max_accounts'); setSession(req, res, u.id); notify(u.id, null, 'new_login', null, deviceName(req.get('user-agent')) + ' (Discord)'); return res.redirect('/#/'); }
+    const t = crypto.randomBytes(18).toString('hex');
+    temp.set('mast:' + t, { provider: 'discord', mid: did, at: now(), suggest: String(me.username || '').toLowerCase().replace(/[^a-z0-9._]/g, '').slice(0, 30), name: clean(me.global_name || me.username, 50), acct: `${me.username} (Discord)` }, 30 * 60e3);
+    res.redirect('/#/mastodon/' + t);
+  } catch { res.redirect('/#/login?err=discord'); }
+});
+app.delete('/api/me/discord', auth, (req, res) => { run('UPDATE users SET discord_id = NULL WHERE id = ?', req.user.id); res.json({ ok: true }); });
 app.get('/api/auth/mastodon/pending/:t', (req, res) => {
   const p = temp.get('mast:' + req.params.t);
   if (!p || now() - p.at > 30 * 60e3) return fail(res, 404, 'not_found');
@@ -1992,8 +2027,12 @@ app.post('/api/auth/mastodon/finish', async (req, res) => {
   if (nameCheck.verdict !== 'ok') return fail(res, 400, 'name_not_allowed');
   const lang = LANGS.includes(b.lang) ? b.lang : 'en';
   const country = COUNTRY_CODES.has(String(b.country || '').toLowerCase()) ? String(b.country).toLowerCase() : null;
-  const r = run(`INSERT INTO users (username, email, display_name, pass_hash, birthdate, role, lang, country, mastodon_id, created_at) VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?, ?)`,
-    username, 'mastodon:' + p.mid, displayName, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 6), birthdate, lang, country, p.mid, now());
+  if (!accountRoom(req, 0)) return fail(res, 400, 'max_accounts');
+  const disc = p.provider === 'discord';
+  if (disc && get('SELECT 1 x FROM users WHERE discord_id = ?', p.mid)) return fail(res, 409, 'username_taken');
+  const r = run(`INSERT INTO users (username, email, display_name, pass_hash, birthdate, role, lang, country, mastodon_id, discord_id, created_at) VALUES (?, ?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)`,
+    username, (disc ? 'discord:' : 'mastodon:') + p.mid, displayName, await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 6), birthdate, lang, country, disc ? null : p.mid, disc ? p.mid : null, now());
+  if (ageOf(birthdate) < 18) run('UPDATE users SET private = 1 WHERE id = ?', Number(r.lastInsertRowid));
   temp.del('mast:' + String(b.t));
   setSession(req, res, Number(r.lastInsertRowid));
   res.json({ ok: true });

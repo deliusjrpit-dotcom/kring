@@ -655,3 +655,5 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .cd-btn { border: 0; border-radius: 999px; padding: 6px 12px; background: #f1f1f4; font: 700 13px/1 inherit; cursor: pointer; color: #101014; }
 .cd-btn.on { background: #22c55e22; color: #15803d; }
 .stk-ask, .stk-slider, .stk-countdown { white-space: normal; z-index: 6; }
+.btn.discord { background: #5865f2; color: #fff; border-color: #5865f2; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.btn.discord svg { width: 20px; height: 20px; }

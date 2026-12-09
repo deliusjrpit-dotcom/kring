@@ -1547,6 +1547,7 @@ route(/^\/settings$/, async () => {
     ${li('#/settings/highlights', 'i-star', t('highlights_title'), t('highlights_sub'))}
     ${li('#/settings/duos', 'i-users', t('duo_title'), t('duo_sub'))}
     ${li('#/settings/spotify', 'i-music', 'Spotify', t('spot_settings_sub'))}
+    ${S.config?.discord ? `<button class="menu-li" id="dsc">${ic('i-discord')}<span class="grow">Discord<small>${t(me.discord ? 'discord_linked' : 'discord_link_sub')}</small></span></button>` : ''}
     <label class="menu-li">${ic('i-heart')}<span class="grow">${t('push_title')}<small>${t('push_sub')}</small></span><span class="switch"><input type="checkbox" id="pushsw" ${pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 0) ? 'checked' : ''}><i></i></span></label>
     ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
@@ -1556,6 +1557,9 @@ route(/^\/settings$/, async () => {
     <p class="center muted small pad">Kring · ${t('made_in_europe')} 🇪🇺</p>`);
   $('#pushsw').onchange = async (e) => { if (e.target.checked) { if (!(await enablePush())) e.target.checked = false; } else { await disablePush(); toast(t('saved_settings')); } };
   const setPref = (id, key) => { $(id).onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { [key]: e.target.type === 'checkbox' ? e.target.checked : e.target.value } }); await refreshMe(); toast(t('saved_settings')); } catch (err) { toast(errText(err)); } }; };
+  $('#dsc')?.addEventListener('click', async () => { if (!me.discord) { location.href = '/api/auth/discord/start?link=1'; return; } if (await confirmSheet('Discord', t('discord_unlink_q'), t('discord_unlink'))) { await api('/api/me/discord', { method: 'DELETE' }); await refreshMe(); render(); } });
+  if (S.query.get('ok') === 'discord') setTimeout(() => toast(t('discord_now_linked')), 300);
+  if (S.query.get('err') === 'discord_taken') setTimeout(() => toast(t('discord_taken')), 300);
   $('#cfsend')?.addEventListener('click', async (e) => { try { const r = await api('/api/me/confirm-email', { method: 'POST' }); e.target.disabled = true; toast(r.sent ? t('email_sent') : t('err_error')); } catch (err) { toast(errText(err)); } });
   setPref('#hideai', 'hideAi'); setPref('#lesspol', 'lessPolitics'); setPref('#acct', 'accountLabel');
   $('#atag').onchange = async (e) => { try { await api('/api/me', { method: 'PATCH', body: { allowTags: e.target.value } }); S.me.allowTags = e.target.value; toast(t('saved_settings')); } catch (err) { toast(errText(err)); } };
@@ -2347,6 +2351,7 @@ function authView(mode, adding = false) {
       <div class="err" id="err"></div><button class="btn primary block">${t('login')}</button></form>
       <div class="or-line"><span>${t('or')}</span></div>
       <button class="btn block mastodon" id="mast" type="button">${ic('i-mastodon')}${t('login_mastodon')}</button>
+      ${S.config?.discord ? `<a class="btn block discord" href="/api/auth/discord/start" style="margin-top:8px">${ic('i-discord')}${t('login_discord')}</a>` : ''}
       <p class="alt">${t('no_account')} <button id="tosu">${t('signup')}</button></p>
       <p class="center small"><button class="linkbtn" id="forgot" type="button">${t('forgot_pw')}</button></p>${installBtn('btn block')}${langPicker()}</div></div>`;
     $('#tosu').onclick = () => go('/signup');
@@ -2357,6 +2362,7 @@ function authView(mode, adding = false) {
       btn.onclick = async () => { try { await api('/api/forgot', { method: 'POST', body: { login: b.querySelector('#fgl').value } }); b.querySelector('.body').innerHTML = `<p class="center">✉️</p><p class="center">${t('forgot_sent')}</p>`; } catch (err) { b.querySelector('#fge').textContent = errText(err); } };
     };
     if (S.query.get('err') === 'mastodon') setTimeout(() => toast(t('mastodon_failed')), 300);
+    if (['discord', 'discord_off', 'max_accounts'].includes(S.query.get('err'))) setTimeout(() => toast(t(S.query.get('err') === 'max_accounts' ? 'err_max_accounts' : 'discord_' + (S.query.get('err') === 'discord_off' ? 'off' : 'failed'))), 300);
     $('#mast').onclick = () => {
       const b = openSheet(`<h3>${t('login_mastodon')}</h3><div class="body"><p class="muted small center" style="margin-top:0">${t('mastodon_intro')}</p>
         <label class="field"><span>${t('mastodon_server')}</span><input class="input" id="mi" value="mastodon.social" autocapitalize="off" autocomplete="off"></label>
