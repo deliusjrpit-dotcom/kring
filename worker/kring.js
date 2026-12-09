@@ -2690,6 +2690,42 @@ admin.post('/curate', ownerOnly, async (req, res) => {
   const ok = out.filter((x) => x.ok);
   res.json({ ok: ok.length > 0, posted: ok.length, by: ok[0]?.by, title: ok[0]?.title, items: ok.map((x) => ({ by: x.by, title: x.title })) });
 });
+// ---------- algorithm health from real data + A/B test ----------
+function algoMetrics(days = 14) {
+  const since = now() - days * DAY, out = { A: null, B: null, daily: [] };
+  for (const g of ['A', 'B']) {
+    const par = g === 'B' ? 1 : 0;
+    const v = get(`SELECT COUNT(*) n, SUM(v.completed) done, SUM(v.skipped) skips, AVG(v.ms) ms, SUM(v.loops) loops, COUNT(DISTINCT v.user_id) people FROM views v JOIN posts p ON p.id = v.post_id
+      WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.user_id != v.user_id`, since, par);
+    // Only count likes/saves/shares on posts the person actually saw (a view), so the rates stay per view.
+    const onViewed = (table, extra = '') => get(`SELECT COUNT(*) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.user_id != v.user_id
+      AND EXISTS (SELECT 1 FROM ${table} x WHERE x.user_id = v.user_id AND x.post_id = v.post_id ${extra})`, since, par).n;
+    const likes = onViewed('likes'), saves = onViewed('saves'), shares = onViewed('interactions', "AND x.kind = 'share'");
+    const reels = get('SELECT COUNT(*) n, SUM(v.completed) done, SUM(v.skipped) skips FROM views v JOIN posts p ON p.id = v.post_id WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.is_video = 1', since, par);
+    const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+    out[g] = { people: v.people, views: v.n, likeRate: pct(likes, v.n), saveRate: pct(saves, v.n), shareRate: pct(shares, v.n), spinCompletion: pct(reels.done || 0, reels.n), skipRate: pct(reels.skips || 0, reels.n), avgWatchS: v.ms ? Math.round(v.ms / 100) / 10 : null, rewatches: v.loops || 0 };
+  }
+  for (let d = days - 1; d >= 0; d--) {
+    const from = now() - (d + 1) * DAY, to = now() - d * DAY;
+    const v = get('SELECT COUNT(*) n, SUM(skipped) s FROM views WHERE created_at > ? AND created_at <= ?', from, to);
+    const l = get('SELECT COUNT(*) n FROM views v WHERE v.created_at > ? AND v.created_at <= ? AND EXISTS (SELECT 1 FROM likes x WHERE x.user_id = v.user_id AND x.post_id = v.post_id)', from, to).n;
+    out.daily.push({ day: new Date(to).toISOString().slice(5, 10), views: v.n, likeRate: v.n ? Math.round((l / v.n) * 1000) / 10 : 0, skipRate: v.n ? Math.round(((v.s || 0) / v.n) * 1000) / 10 : 0 });
+  }
+  let a = {}, b = null; try { a = JSON.parse(meta.get('algo_a') || '{}'); b = JSON.parse(meta.get('algo_b') || 'null'); } catch {}
+  return { ...out, weights: { A: a, B: b }, since: meta.get('algo_b_since') ? Number(meta.get('algo_b_since')) : null };
+}
+const ALGO_KEYS = { close: [0, 3], interest: [0, 3], quality: [0, 3], picked: [0, 1.5], seen: [0, 1], freshH: [6, 336] };
+const cleanWeights = (w) => { const o = {}; for (const [k, [lo, hi]] of Object.entries(ALGO_KEYS)) if (w && w[k] !== undefined && w[k] !== '' && Number.isFinite(Number(w[k]))) o[k] = Math.max(lo, Math.min(hi, Number(w[k]))); return o; };
+admin.get('/algo', ownerOnly, (req, res) => res.json(algoMetrics(Math.max(3, Math.min(60, Number(req.query.days) || 14)))));
+admin.post('/algo', ownerOnly, (req, res) => {
+  const act = req.body?.action;
+  if (act === 'test') { meta.set('algo_b', JSON.stringify(cleanWeights(req.body.weights))); meta.set('algo_b_since', now()); }
+  else if (act === 'stop') { meta.set('algo_b', 'null'); meta.set('algo_b_since', ''); }
+  else if (act === 'promote') { const b = JSON.parse(meta.get('algo_b') || 'null'); if (b) { meta.set('algo_a', JSON.stringify({ ...JSON.parse(meta.get('algo_a') || '{}'), ...b })); meta.set('algo_b', 'null'); meta.set('algo_b_since', ''); } }
+  else return fail(res, 400, 'bad_request');
+  rankCache.clear(); modLog(req.user, 'algorithm: ' + act, null, JSON.stringify(req.body.weights || ''));
+  res.json(algoMetrics(14));
+});
 // ---------- official @kring account ----------
 // Kring's own account for news and updates. Nobody else can take this name (see names.js). It has no password:
 // the owner opens it from Kring HQ ("Use the Kring account") and it then sits in their account switcher.

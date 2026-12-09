@@ -67,11 +67,11 @@ function profile(userId) {
       UNION ALL SELECT post_id, 1.5 FROM comments WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 1.2 FROM views WHERE user_id = ? AND completed = 1 AND created_at > ?
       UNION ALL SELECT post_id, 2.5 FROM reposts WHERE user_id = ? AND created_at > ?
-    ) x JOIN posts p ON p.id = x.post_id`, userId, since, userId, since, userId, since, userId, since, userId, since);
+    ) x JOIN posts p ON p.id = x.post_id WHERE 1 = 1 AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = 'political')`, userId, since, userId, since, userId, since, userId, since, userId, since);
   // Rewatched, skipped and shared posts (separate queries: SQLite limits how many SELECTs one query may join).
-  liked.push(...all('SELECT p.country, p.caption, 1.0 + MIN(v.loops, 5) * 0.5 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.loops > 0 AND v.created_at > ?', userId, since));
-  liked.push(...all('SELECT p.country, p.caption, -0.8 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ?', userId, since));
-  liked.push(...all("SELECT p.country, p.caption, 2.0 w FROM interactions i JOIN posts p ON p.id = i.post_id WHERE i.user_id = ? AND i.kind = 'share' AND i.created_at > ?", userId, since));
+  liked.push(...all('SELECT p.country, p.caption, 1.0 + MIN(v.loops, 5) * 0.5 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.loops > 0 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
+  liked.push(...all('SELECT p.country, p.caption, -0.8 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
+  liked.push(...all("SELECT p.country, p.caption, 2.0 w FROM interactions i JOIN posts p ON p.id = i.post_id WHERE i.user_id = ? AND i.kind = 'share' AND i.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = 'political')", userId, since));
   for (const r of liked) {
     if (r.country) countries.set(r.country, (countries.get(r.country) || 0) + r.w);
     for (const t of tagsOf(r.caption)) tags.set(t, (tags.get(t) || 0) + r.w);
@@ -118,7 +118,7 @@ function quality(p) {
 
 function score(userId, prof, p, { followingFeed = false } = {}) {
   const hours = Math.max(0, (Date.now() - p.created_at) / HOUR);
-  const fresh = 1 / Math.pow(1 + hours / (followingFeed ? 18 : (globalThis.__KRING_W?.freshH ?? 72)), 1.2);
+  const fresh = 1 / Math.pow(1 + hours / (followingFeed ? 18 : (CUR_W?.freshH ?? 72)), 1.2);
   const q = quality(p);
   const close = prof.close.get(p.user_id) || 0;
   let interest = 0;
@@ -126,17 +126,33 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   for (const t of tagsOf(p.caption)) interest = Math.max(interest, (prof.tags.get(t) || 0));
   // Categories the person ticked themselves count as a strong interest.
   for (const c of catsOf(p.caption)) interest = Math.max(interest, (prof.cats?.get(c) || 0) * 0.9);
-  if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, globalThis.__KRING_W?.picked ?? 1); }
-  const seenPenalty = prof.seen.has(p.id) ? (globalThis.__KRING_W?.seen ?? 0.15) : 1;
+  if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, CUR_W?.picked ?? 1); }
+  const seenPenalty = prof.seen.has(p.id) ? (CUR_W?.seen ?? 0.15) : 1;
   const own = p.user_id === userId ? 0.6 : 1;
   const aiMade = p.ai_generated || p.ai_detected >= 0.8 ? (followingFeed ? 0.85 : 0.5) : 1; // AI-made content is boosted less
-  const W = globalThis.__KRING_W || {}; // weights can be tried out in tools/sim/simulate.mjs
+  const W = CUR_W || {};
+  // Politics: political posts and posts by political accounts are shown, but never boosted – not by likes,
+  // closeness, interests or how well they do. They get the same neutral score for everyone (only freshness counts).
+  if (p.political || POLITICAL?.has(p.user_id)) return 0.6 * fresh * seenPenalty * own * (0.9 + Math.random() * 0.2);
   const s = (0.35 + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
   return s * (0.9 + Math.random() * 0.2); // a little randomness keeps the feed alive
 }
 
 // Rank and spread: max 2 posts of the same person in a row, and every 6th item may be an "explore" pick.
+// ---------- A/B test of weights on real users ----------
+// Half of the users (odd id) get the "B" weights the owner is testing; the rest keep "A". Kring HQ compares how
+// both groups like, watch and skip, so the algorithm is tuned on real behaviour. globalThis.__KRING_W is used by the simulation.
+let CUR_W = null, POLITICAL = null;
+export function weightsFor(userId) {
+  if (globalThis.__KRING_W) return globalThis.__KRING_W;
+  let a = {}, b = null;
+  try { a = JSON.parse(get("SELECT v FROM meta WHERE k = 'algo_a'")?.v || '{}'); b = JSON.parse(get("SELECT v FROM meta WHERE k = 'algo_b'")?.v || 'null'); } catch {}
+  return b && userId % 2 === 1 ? { ...a, ...b } : a;
+}
+export const groupOf = (userId) => (userId % 2 === 1 ? 'B' : 'A');
 function rank(userId, posts, opts = {}) {
+  CUR_W = weightsFor(userId);
+  POLITICAL = new Set(all("SELECT id FROM users WHERE account_label = 'political'").map((r) => r.id));
   const prof = profile(userId);
   const pref = get('SELECT hide_ai, less_politics FROM users WHERE id = ?', userId) || {};
   posts = posts.filter((p) => !(pref.hide_ai && (p.ai_generated || p.ai_detected >= 0.8)) && !(pref.less_politics && p.political && !opts.followingFeed));

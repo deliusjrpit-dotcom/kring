@@ -1969,12 +1969,12 @@ route(/^\/legal\/(rules|privacy|terms)$/, (w) => legalView(w));
 route(/^\/hq$/, async () => {
   const tab = S.query.get('tab') || 'overview';
   const owner = S.me.role === 'owner';
-  const tabs = ['overview', 'reports', 'appeals', 'verify', 'users', 'sounds', 'log', ...(owner ? ['stats', 'ads', 'backups'] : [])];
+  const tabs = ['overview', 'reports', 'appeals', 'verify', 'users', 'sounds', 'log', ...(owner ? ['stats', 'algo', 'ads', 'backups'] : [])];
   shell(topbar('Kring HQ', { back: false, right: `<span class="chip brand">${owner ? t('role_owner') : t('role_mod')}</span>` }) +
     `<div class="hq-tabs">${tabs.map((k) => `<button data-t="${k}" class="${tab === k ? 'on' : ''}">${t('hq_' + k)}<span class="n" data-hqn="${k}" hidden></span></button>`).join('')}</div><div id="hq"><div class="spin"></div></div>`, { wide: true });
   $$('[data-t]').forEach((b) => (b.onclick = () => go('/hq?tab=' + b.dataset.t)));
   const box = $('#hq');
-  const views = { overview: hqOverview, reports: hqReports, appeals: hqAppeals, verify: hqVerify, users: hqUsers, sounds: hqSounds, stats: hqStats, log: hqLog, ads: hqAds, backups: hqBackups };
+  const views = { overview: hqOverview, reports: hqReports, appeals: hqAppeals, verify: hqVerify, users: hqUsers, sounds: hqSounds, stats: hqStats, log: hqLog, ads: hqAds, backups: hqBackups, algo: hqAlgo };
   if (S.me.role === 'mod' && !S.me.twoFactor) { box.innerHTML = `<div class="pad">${empty('i-shield', t('mod_2fa_title'), t('mod_2fa_text'))}<a class="btn primary block" href="#/settings/2fa">${t('n_staff_2fa_btn')}</a></div>`; return; }
   try { await views[tab](box); } catch (e) { box.innerHTML = `<p class="pad">${errText(e)}</p>`; }
 }, { mod: true });
@@ -2208,6 +2208,32 @@ async function businessCard(el, after) {
     <p class="hint">${t('biz_hint')}</p><div class="err" id="bzerr"></div><button class="btn primary sm" id="bzs">${t('save')}</button></div>`;
   el.querySelector('#bzs').onclick = async () => { try { await api('/api/admin/business', { method: 'POST', body: { name: $('#bzn').value, kvk: $('#bzk').value, btw: $('#bzb').value, address: $('#bza').value, email: $('#bze').value } }); S.config = await api('/api/config'); toast(t('saved_settings')); after?.(); } catch (err) { $('#bzerr').textContent = errText(err); } };
   return ok;
+}
+// Algorithm health from real data, and an A/B test of new weights (half of the users get version B).
+async function hqAlgo(box) {
+  const d = await api('/api/admin/algo');
+  const DEF = { close: 0.5, interest: 1.4, quality: 0.8, picked: 1, seen: 0.15, freshH: 72 };
+  const rows = [['people', 'algo_people'], ['views', 'algo_views'], ['likeRate', 'algo_like'], ['saveRate', 'algo_save'], ['shareRate', 'algo_share'], ['spinCompletion', 'algo_complete'], ['skipRate', 'algo_skip'], ['avgWatchS', 'algo_watch'], ['rewatches', 'algo_rewatch']];
+  const fmt = (k, v) => (v === null || v === undefined ? '–' : /Rate|Completion/.test(k) ? v + '%' : k === 'avgWatchS' ? v + ' s' : nf(v));
+  const better = (k, a, b) => (a == null || b == null || a === b ? '' : (k === 'skipRate' ? b < a : b > a) ? 'up' : 'down');
+  const max = Math.max(1, ...d.daily.map((x) => x.likeRate), ...d.daily.map((x) => x.skipRate));
+  const bars = d.daily.map((x) => `<div class="ab-day" title="${x.day}: ${x.views} views, ${x.likeRate}% likes, ${x.skipRate}% skips"><i class="lk" style="height:${(x.likeRate / max) * 100}%"></i><i class="sk" style="height:${(x.skipRate / max) * 100}%"></i><small>${x.day.slice(3)}</small></div>`).join('');
+  const W = { ...DEF, ...d.weights.A }, B = d.weights.B;
+  const field = (k) => `<label class="field ab-f"><span>${t('algo_w_' + k)}</span><input class="input" type="number" step="0.05" data-w="${k}" value="${B?.[k] ?? W[k]}"></label>`;
+  box.innerHTML = `<div class="pad">
+    <div class="card"><h4>${ic('i-star')} ${t('algo_title')}</h4><p class="small" style="margin-top:0">${t('algo_text')}</p>
+      <div class="ab-chart">${bars}</div><p class="hint"><span class="dot lk"></span> ${t('algo_like')} &nbsp; <span class="dot sk"></span> ${t('algo_skip')}</p></div>
+    <div class="card"><h4>${t(B ? 'algo_ab_running' : 'algo_ab_none')}</h4>${B ? `<p class="small muted">${t('algo_ab_since', { d: new Date(d.since).toLocaleDateString(S.lang) })}</p>` : ''}
+      <table class="ab-table"><tr><th></th><th>A ${t('algo_current')}</th>${B ? `<th>B ${t('algo_test')}</th>` : ''}</tr>
+      ${rows.map(([k, l]) => `<tr><td>${t(l)}</td><td>${fmt(k, d.A?.[k])}</td>${B ? `<td class="${better(k, d.A?.[k], d.B?.[k])}">${fmt(k, d.B?.[k])}</td>` : ''}</tr>`).join('')}</table>
+      <p class="hint">${t('algo_ab_hint')}</p>
+      <details ${B ? '' : 'open'}><summary>${t(B ? 'algo_change_b' : 'algo_start')}</summary><div class="ab-grid">${Object.keys(DEF).map(field).join('')}</div><p class="hint">${t('algo_w_help')}</p>
+        <button class="btn primary sm" id="abgo">${t(B ? 'algo_change_b' : 'algo_start')}</button></details>
+      ${B ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn sm primary" id="abpro">${t('algo_promote')}</button><button class="btn sm" id="abstop">${t('algo_stop')}</button></div>` : ''}</div></div>`;
+  const send = async (action, weights) => { try { await api('/api/admin/algo', { method: 'POST', body: { action, weights } }); toast(t('done')); hqAlgo(box); } catch (err) { toast(errText(err)); } };
+  $('#abgo').onclick = () => { const w = {}; $$('[data-w]', box).forEach((i) => { if (Number(i.value) !== W[i.dataset.w]) w[i.dataset.w] = Number(i.value); }); if (!Object.keys(w).length) return toast(t('algo_same')); send('test', w); };
+  $('#abpro')?.addEventListener('click', async () => { if (await confirmSheet(t('algo_promote'), t('algo_promote_q'), t('algo_promote'))) send('promote'); });
+  $('#abstop')?.addEventListener('click', () => send('stop'));
 }
 async function hqBackups(box) {
   const d = await api('/api/admin/backups');
