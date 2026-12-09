@@ -49,6 +49,10 @@ function profile(userId) {
   for (const r of all('SELECT to_id id, COUNT(*) n FROM messages WHERE from_id = ? AND created_at > ? GROUP BY to_id', userId, since)) add(r.id, Math.min(r.n, 20) * 2);
   for (const r of all('SELECT p.user_id id, SUM(v.completed) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, (r.n || 0) * 1.5);
   for (const r of all('SELECT p.user_id id, COUNT(*) n FROM reposts r JOIN posts p ON p.id = r.post_id WHERE r.user_id = ? AND r.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, r.n * 3);
+  // Profile visits, opened posts, shares and sound-on count for the person; skips count against them.
+  for (const r of all("SELECT author_id id, kind, COUNT(*) n FROM interactions WHERE user_id = ? AND created_at > ? GROUP BY author_id, kind", userId, since)) add(r.id, Math.min(r.n, 15) * ({ profile: 1.5, open: 1, share: 3, sound: 0.8 }[r.kind] || 0));
+  for (const r of all('SELECT p.user_id id, COUNT(*) n, SUM(v.loops) l FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, Math.min(r.l || 0, 20) * 1.5);
+  for (const r of all('SELECT p.user_id id, COUNT(*) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ? GROUP BY p.user_id', userId, since)) add(r.id, -Math.min(r.n, 10) * 1.2);
   for (const r of all("SELECT followee_id id FROM follows WHERE follower_id = ? AND status = 'accepted'", userId)) add(r.id, 4);
   // mutual follows are extra close
   for (const r of all("SELECT a.followee_id id FROM follows a JOIN follows b ON b.follower_id = a.followee_id AND b.followee_id = a.follower_id WHERE a.follower_id = ? AND a.status = 'accepted' AND b.status = 'accepted'", userId)) add(r.id, 4);
@@ -61,13 +65,17 @@ function profile(userId) {
       UNION ALL SELECT post_id, 1.2 FROM views WHERE user_id = ? AND completed = 1 AND created_at > ?
       UNION ALL SELECT post_id, 2.5 FROM reposts WHERE user_id = ? AND created_at > ?
     ) x JOIN posts p ON p.id = x.post_id`, userId, since, userId, since, userId, since, userId, since, userId, since);
+  // Rewatched, skipped and shared posts (separate queries: SQLite limits how many SELECTs one query may join).
+  liked.push(...all('SELECT p.country, p.caption, 1.0 + MIN(v.loops, 5) * 0.5 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.loops > 0 AND v.created_at > ?', userId, since));
+  liked.push(...all('SELECT p.country, p.caption, -0.8 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ?', userId, since));
+  liked.push(...all("SELECT p.country, p.caption, 2.0 w FROM interactions i JOIN posts p ON p.id = i.post_id WHERE i.user_id = ? AND i.kind = 'share' AND i.created_at > ?", userId, since));
   for (const r of liked) {
     if (r.country) countries.set(r.country, (countries.get(r.country) || 0) + r.w);
     for (const t of tagsOf(r.caption)) tags.set(t, (tags.get(t) || 0) + r.w);
   }
   const me = get('SELECT country FROM users WHERE id = ?', userId);
   if (me?.country) countries.set(me.country, (countries.get(me.country) || 0) + 1);
-  const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, v / max); return m; };
+  const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, Math.max(-0.5, v / max)); return m; };
   const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags) };
   let picked = []; try { picked = JSON.parse(get('SELECT picked_interests FROM users WHERE id = ?', userId)?.picked_interests || '[]'); } catch {}
   const p = { picked, pickedWords: catWords(picked), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };

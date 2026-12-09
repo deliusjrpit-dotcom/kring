@@ -354,3 +354,6 @@
   for (const k in en) { I.en['cat_' + k] = en[k]; I.nl['cat_' + k] = nl[k]; }
   Object.assign(I.en, { pick_title: 'What do you like?', pick_text: 'Tick what you like – your For you page shows more of it straight away. Untick to see less.', pick_nudge: 'Pick your interests', pick_nudge_sub: 'Then your For you page fits you from the start' });
   Object.assign(I.nl, { pick_title: 'Wat vind je leuk?', pick_text: 'Vink aan wat je leuk vindt – je Voor jou-pagina laat er meteen meer van zien. Vink uit om minder te zien.', pick_nudge: 'Kies je interesses', pick_nudge_sub: 'Dan past je Voor jou-pagina meteen bij jou' }); })();
+(function () { const I = window.KRING_I18N;
+  Object.assign(I.en, { story_reply_ph: 'Reply to @{u}…', story_reply_sent: 'Sent!', stk_chain: 'You too?', chain_ph: 'e.g. Show your view right now', chain_count: '{n} joined', chain_join: 'Join in' });
+  Object.assign(I.nl, { story_reply_ph: 'Reageer op @{u}…', story_reply_sent: 'Verstuurd!', stk_chain: 'Jij ook?', chain_ph: 'bijv. Laat je uitzicht van nu zien', chain_count: '{n} doen mee', chain_join: 'Doe mee' }); })();

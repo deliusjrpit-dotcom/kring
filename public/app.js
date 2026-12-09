@@ -374,6 +374,7 @@ async function toggleSave(id, el) {
 }
 // Share: send to friends in Kring, put it on your story, or share the link elsewhere.
 async function sharePost(id) {
+  track('share', { postId: id });
   const url = location.origin + '/#/p/' + id, picked = new Set();
   const b = openSheet(`<h3>${t('share')}</h3><div class="body">
     <input class="input" id="shq" placeholder="${t('search_people')}" autocapitalize="off" autocomplete="off">
@@ -524,17 +525,19 @@ function autoplay(root) {
     for (const en of ents) {
       const v = en.target;
       if (v.tagName === 'ARTICLE') {
-        if (en.isIntersecting && en.intersectionRatio > 0.6) { if (feedAudio.dataset.src !== v.dataset.audio) { feedAudio.src = v.dataset.audio; feedAudio.dataset.src = v.dataset.audio; } feedAudio.muted = S.muted; feedAudio.play().catch(() => {}); S.audioPost = v; }
+        if (en.isIntersecting && en.intersectionRatio > 0.6) { if (feedAudio.dataset.src !== v.dataset.audio && v.dataset.audio) { feedAudio.src = v.dataset.audio; feedAudio.dataset.src = v.dataset.audio; } feedAudio.muted = S.muted; feedAudio.play().catch(() => {}); S.audioPost = v; }
         else if (S.audioPost === v) feedAudio.pause();
         continue;
       }
       if (en.isIntersecting && en.intersectionRatio > 0.6) { v.muted = S.muted; v.preload = 'auto'; v.play().catch(() => {}); } else v.pause();
     }
   }, { threshold: [0, 0.6, 1] });
-  const scan = () => { $$('video[data-feed]:not([data-io]), article[data-audio]:not([data-io])', root).forEach((v) => { v.dataset.io = 1; io.observe(v); }); };
+  // How long a photo post stays on screen (dwell time) – only sent when it was looked at for at least a second.
+  const dwell = new IntersectionObserver((ents) => { for (const en of ents) { const a = en.target; if (en.isIntersecting && en.intersectionRatio > 0.6) a._seen = Date.now(); else if (a._seen) { const ms = Date.now() - a._seen; a._seen = 0; if (ms >= 1000) api('/api/views', { method: 'POST', body: { postId: Number(a.dataset.post), ms, completed: ms > 4000 } }).catch(() => {}); } } }, { threshold: [0, 0.6] });
+  const scan = () => { $$('video[data-feed]:not([data-io]), article[data-audio]:not([data-io])', root).forEach((v) => { v.dataset.io = 1; io.observe(v); }); $$('article.post:not([data-dw])', root).forEach((a) => { a.dataset.dw = 1; dwell.observe(a); }); };
   scan();
   const cd = setInterval(() => $$('[data-countdown]', root).forEach((el) => { el.textContent = countdown(Number(el.dataset.countdown)); }), 1000);
-  return { scan, stop: () => { io.disconnect(); clearInterval(cd); feedAudio.pause(); } };
+  return { scan, stop: () => { io.disconnect(); dwell.disconnect(); clearInterval(cd); feedAudio.pause(); } };
 }
 function countdown(ts) {
   let s = Math.max(0, Math.floor((ts - Date.now()) / 1000));
@@ -620,6 +623,7 @@ function stickerInner(s, post) {
       const total = (s.counts || []).reduce((a, b) => a + b, 0), voted = s.mine !== null && s.mine !== undefined;
       return `<b class="q">${esc(s.q)}</b>${s.options.map((o, i) => `<button class="opt ${s.mine === i ? 'mine' : ''}" data-vote="${i}" ${post ? '' : 'disabled'}>${voted || !post ? `<i style="width:${total ? Math.round(((s.counts?.[i] || 0) / total) * 100) : 0}%"></i>` : ''}<span>${esc(o)}</span>${voted ? `<em>${total ? Math.round((s.counts[i] / total) * 100) : 0}%</em>` : ''}</button>`).join('')}`;
     }
+    case 'chain': return `<b class="q">${esc(s.q)}</b><small>${t('chain_count', { n: s.count || 0 })}</small>${post && !post.mine ? `<button class="chain-btn" data-chain>${t('chain_join')} ›</button>` : ''}`;
     case 'post': return `<span class="sp-card">${ic('i-image')} <b>@${esc(s.user || '')}</b><small>${t('view_post')} ›</small></span>`;
     case 'ask': return `<b class="q">${esc(s.q)}</b>${post && post.mine ? `<span class="ask-in">${t('ask_answers', { n: s.answers || 0 })}</span>` : `<button class="ask-in" data-ask ${post ? '' : 'disabled'}>${t('ask_ph')}</button>`}`;
     case 'slider': { const v = s.mine ?? 50, done = s.mine !== null && s.mine !== undefined;
@@ -706,8 +710,31 @@ function showMoment() {
   S.viewingPost = p;
   if (p.viewOnce) v.insertAdjacentHTML('beforeend', `<div class="once-tag">${ic('i-eye')} ${t('view_once_tag')}</div>`);
   if (g.user.id === S.me.id && p.kind === 'moment') v.insertAdjacentHTML('beforeend', `<button class="mv-viewers" data-mv="viewers">${ic('i-eye')} ${nf(p.views || 0)}</button>`);
+  v.classList.remove('has-reply', 'paused', 'typing');
   const bar = v.querySelector(`.mv-bars i:nth-child(${mv.i + 1}) b`);
-  const start = (ms) => { requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); mv.timer = setTimeout(() => stepMoment(1), ms); };
+  let total = 0, left = 0, startedAt = 0;
+  const start = (ms) => { total = total || ms; left = ms; startedAt = Date.now(); requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); clearTimeout(mv.timer); mv.timer = setTimeout(() => stepMoment(1), ms); };
+  // Hold to pause (like you'd expect), let go to continue.
+  const pause = () => { if (!total || mv.paused) return; mv.paused = true; clearTimeout(mv.timer); left = Math.max(300, left - (Date.now() - startedAt)); const w = bar.getBoundingClientRect().width / bar.parentElement.getBoundingClientRect().width * 100; bar.style.transition = 'none'; bar.style.width = w + '%'; v.querySelector('video')?.pause(); v.querySelector('#mva')?.pause(); v.classList.add('paused'); };
+  const resume = () => { if (!mv.paused) return; mv.paused = false; v.classList.remove('paused'); v.querySelector('video')?.play().catch(() => {}); v.querySelector('#mva')?.play().catch(() => {}); start(left); };
+  mv.pause = pause; mv.resume = resume;
+  let holdT = null;
+  const media = v.querySelector('.mv-media');
+  media.addEventListener('pointerdown', (e) => { if (e.target.closest('.stk')) return; holdT = setTimeout(() => { pause(); mv.held = true; }, 220); });
+  media.addEventListener('pointerup', () => { clearTimeout(holdT); if (mv.held) { setTimeout(() => { mv.held = false; }, 50); resume(); } });
+  media.addEventListener('pointerleave', () => { clearTimeout(holdT); if (mv.held) { mv.held = false; resume(); } });
+  // Reply, react or like (not on your own story).
+  if (g.user.id !== S.me.id) {
+    v.classList.add('has-reply');
+    v.insertAdjacentHTML('beforeend', `<div class="mv-reply"><div class="mv-reacts">${['😂', '😮', '😍', '😢', '👏', '🔥'].map((x) => `<button data-react="${x}">${x}</button>`).join('')}</div>
+      <form class="mv-form" id="mvf"><input class="input" id="mvr" maxlength="500" placeholder="${t('story_reply_ph', { u: esc(g.user.username) })}" autocomplete="off"><button class="ib ${p.liked ? 'on' : ''}" type="button" data-mv="like" aria-label="${t('like')}">${ic('i-heart')}</button><button class="ib" type="submit" aria-label="${t('send')}">${ic('i-send')}</button></form></div>`);
+    const inp = v.querySelector('#mvr');
+    inp.addEventListener('focus', () => { pause(); v.classList.add('typing'); });
+    inp.addEventListener('blur', () => { v.classList.remove('typing'); if (!inp.value) resume(); });
+    const sendReply = async (text) => { try { await api(`/api/posts/${p.id}/send`, { method: 'POST', body: { to: [g.user.id], text } }); toast(t('story_reply_sent')); } catch (err) { toast(errText(err)); } };
+    v.querySelector('#mvf').onsubmit = async (e) => { e.preventDefault(); const text = inp.value.trim(); if (!text) return; inp.value = ''; inp.blur(); await sendReply(text); resume(); };
+    v.querySelector('.mv-reacts').onclick = async (e) => { const b = e.target.closest('[data-react]'); if (!b) return; e.stopPropagation(); b.classList.add('pop'); setTimeout(() => b.classList.remove('pop'), 500); await sendReply(b.dataset.react); };
+  }
   const vid = v.querySelector('video');
   if (vid) vid.onloadedmetadata = () => start(Math.min(60000, (vid.duration || 5) * 1000)); else start(5500);
   v.oninput = (e) => { const r = e.target.closest('[data-slide]'); if (r) { clearTimeout(mv.timer); const em = r.parentElement.querySelector('.sl-emo'); if (em) em.style.left = r.value + '%'; } };
@@ -744,8 +771,10 @@ function showMoment() {
     else if (e.target.closest('a.stk')) { closeViewer(); }
     else if (k === 'viewers') { clearTimeout(mv.timer); try { const { viewers } = await api(`/api/posts/${p.id}/viewers`); const hasAsk = (p.stickers || []).some((x) => x.type === 'ask'); const answers = hasAsk ? (await api(`/api/posts/${p.id}/answers`).catch(() => ({ answers: [] }))).answers : [];
       openSheet(`${hasAsk ? `<h3>${t('ask_answers', { n: answers.length })}</h3><div class="list">${answers.map((a) => `<a class="li" href="#/u/${esc(a.user.username)}">${av(a.user, 36)}<div class="t">${nameTag(a.user)}<small style="white-space:normal">${esc(a.text)}</small></div></a>`).join('') || `<p class="muted pad">${t('ask_none')}</p>`}</div>` : ''}<h3>${t('viewers')} (${viewers.length})</h3><div class="list">${viewers.map((u) => `<a class="li" href="#/u/${esc(u.username)}" data-a="user" data-u="${esc(u.username)}">${av(u, 36)}<div class="t">${nameTag(u)}<small>${esc(ago(u.at))}${u.screenshot ? ' · 📸 ' + t('took_screenshot') : ''}</small></div></a>`).join('') || `<p class="muted pad">${t('no_viewers')}</p>`}</div>`, { onClose: () => showMoment() }); } catch {} }
+    else if (k === 'like') { e.stopPropagation(); const b = e.target.closest('[data-mv=like]'); const on = !p.liked; p.liked = on; b.classList.toggle('on', on); try { await api(`/api/posts/${p.id}/like`, { method: on ? 'POST' : 'DELETE' }); } catch {} }
+    else if (e.target.closest('[data-chain]')) { e.stopPropagation(); clearTimeout(mv.timer); const st = (p.stickers || []).find((x) => x.type === 'chain'); closeViewer(); S.chainDraft = { q: st.q, root: st.root || p.id }; go('/create?moment=1'); }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
-    else if (k === 'tap' && !e.target.closest('a')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
+    else if (k === 'tap' && !e.target.closest('a') && !mv.held && !e.target.closest('.mv-reply')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
 }
 function stepMoment(d) {
@@ -869,18 +898,21 @@ function reelAdHTML(a) {
 function bindReel(el) {
   const v = el.querySelector('video'); if (!v) return;
   const bar = el.querySelector('.progress i');
-  let watched = 0, lastT = 0, sent = false, done = false;
-  const report = () => { const id = Number(el.dataset.reel); if (!id || watched < 1.5) return; api('/api/views', { method: 'POST', body: { postId: id, ms: Math.round(watched * 1000), completed: done } }).catch(() => {}); };
+  let watched = 0, lastT = 0, sent = false, done = false, loops = 0;
+  // Watch time, rewatches (loops) and quick skips (under 2 seconds) shape the For you page.
+  const report = () => { const id = Number(el.dataset.reel); if (!id || watched < 0.3) return; const skipped = watched < 2 && !done;
+    api('/api/views', { method: 'POST', body: { postId: id, ms: Math.round(watched * 1000), completed: done, loops, skipped, duration: Math.round((v.duration || 0) * 1000) } }).catch(() => {}); };
   v.ontimeupdate = () => {
     if (bar && v.duration) bar.style.width = (v.currentTime / v.duration) * 100 + '%';
+    if (v.currentTime + 0.5 < lastT && lastT > (v.duration || 0) * 0.8) loops++;
     const d = v.currentTime - lastT; if (d > 0 && d < 1.5) watched += d; lastT = v.currentTime;
     if (!done && v.duration && (v.currentTime / v.duration > 0.9 || watched > v.duration)) { done = true; report(); sent = true; }
   };
-  v.onpause = () => { if (!sent || done) report(); };
+  v.onpause = () => report();
   let tm = null;
   el.addEventListener('click', (e) => {
     if (e.target.closest('button,a')) {
-      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; $$('.reel').forEach((r) => reelSound(r, !r.querySelector('video')?.paused)); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
+      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; if (!S.muted) track('sound', { postId: Number(el.dataset.reel) }); $$('.reel').forEach((r) => reelSound(r, !r.querySelector('video')?.paused)); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
       return;
     }
     if (tm) { clearTimeout(tm); tm = null; heartPop(el); likeOnly(Number(el.dataset.reel)); return; }
@@ -905,6 +937,7 @@ route(/^\/p\/(\d+)$/, async (id) => {
 route(/^\/create$/, async () => {
   const preAlbum = Number(S.query.get('album')) || null;
   const draft = { kind: S.query.get('moment') ? 'moment' : 'post', file: null, blob: null, isVideo: false, audience: preAlbum ? 'album' : 'public', circleId: null, albumId: preAlbum, country: null, unlockAt: null };
+  if (S.chainDraft) { draft.kind = 'moment'; draft.stickers = [...(draft.stickers || []), { type: 'chain', q: S.chainDraft.q, root: S.chainDraft.root, x: 0.5, y: 0.7, scale: 1, rot: 0, style: 0 }]; S.chainDraft = null; }
   shell(topbar(t('new_post')) + `<div id="cv"></div>`);
   const stepPick = () => {
     $('#cv').innerHTML = `<div class="seg" style="margin:14px 16px 0">${['post', 'moment'].map((k) => `<button data-k="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
@@ -1089,7 +1122,7 @@ function bindStickerEditor(frame, list, rerender) {
 const getPosition = () => new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('no_geo')); navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }); });
 function stickerTray(onAdd) {
   const b = openSheet(`<h3>${t('stickers')}</h3><div class="body"><div class="stk-tray">
-    ${[['location', 'i-pin'], ['weather', 'i-sun'], ['time', 'i-clock'], ['mention', 'i-at'], ['hashtag', 'i-hash'], ['poll', 'i-poll'], ['ask', 'i-send'], ['slider', 'i-heart'], ['countdown', 'i-clock'], ['text', 'i-text']].map(([k, i]) => `<button data-st="${k}">${ic(i)}<span>${t('stk_' + k)}</span></button>`).join('')}</div>
+    ${[['location', 'i-pin'], ['weather', 'i-sun'], ['time', 'i-clock'], ['mention', 'i-at'], ['hashtag', 'i-hash'], ['poll', 'i-poll'], ['chain', 'i-repeat'], ['ask', 'i-send'], ['slider', 'i-heart'], ['countdown', 'i-clock'], ['text', 'i-text']].map(([k, i]) => `<button data-st="${k}">${ic(i)}<span>${t('stk_' + k)}</span></button>`).join('')}</div>
     <div class="emoji-row">${['😍', '🔥', '😂', '🥳', '❤️', '✨', '🌍', '🇪🇺', '📍', '🎉', '😎', '🙌'].map((e) => `<button data-emo="${e}">${e}</button>`).join('')}</div></div>`);
   const ask = (title, fields, cb) => {
     const s2 = openSheet(`<h3>${title}</h3><div class="body">${fields.map((f, i) => `<input class="input" id="sf${i}" maxlength="${f.max || 60}" placeholder="${esc(f.ph)}" style="margin-bottom:8px">`).join('')}<button class="btn primary block" id="sfok">${t('add')}</button></div>`);
@@ -1103,6 +1136,7 @@ function stickerTray(onAdd) {
     if (k === 'text') return ask(t('stk_text'), [{ ph: t('stk_text_ph'), max: 80 }], ([v]) => v && onAdd({ type: 'text', text: v }));
     if (k === 'hashtag') return ask(t('stk_hashtag'), [{ ph: '#zomer', max: 40 }], ([v]) => v && onAdd({ type: 'hashtag', text: v.replace(/^#+/, '') }));
     if (k === 'poll') return ask(t('stk_poll'), [{ ph: t('poll_q'), max: 80 }, { ph: t('poll_yes'), max: 30 }, { ph: t('poll_no'), max: 30 }], ([q, a, c]) => q && onAdd({ type: 'poll', q, options: [a || t('poll_yes'), c || t('poll_no')], x: 0.5, y: 0.6 }));
+    if (k === 'chain') return ask(t('stk_chain'), [{ ph: t('chain_ph'), max: 60 }], ([q]) => q && onAdd({ type: 'chain', q, x: 0.5, y: 0.7 }));
     if (k === 'ask') return ask(t('stk_ask'), [{ ph: t('ask_default'), max: 80 }], ([q]) => onAdd({ type: 'ask', q: q || t('ask_default'), x: 0.5, y: 0.6 }));
     if (k === 'slider') return ask(t('stk_slider'), [{ ph: t('slider_q'), max: 60 }, { ph: '😍', max: 4 }], ([q, em]) => q && onAdd({ type: 'slider', q, emoji: em || '😍', x: 0.5, y: 0.62 }));
     if (k === 'countdown') {
@@ -1307,6 +1341,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
   let d;
   try { d = await api('/api/users/' + username); } catch { $('#pv').innerHTML = empty('i-users', t('user_not_found'), t('not_found_text')); return; }
   const u = d.user, me = u.id === S.me.id;
+  if (!me && !list) track('profile', { userId: u.id });
   if (list) return userListView(u, list, d);
   const tab = S.query.get('tab') || 'grid';
   const tabs = [['grid', 'i-grid'], ['reels', 'i-reels'], ['reposts', 'i-repeat'], ['tagged', 'i-at'], ['passport', 'i-flag'], ...(me ? [['saved', 'i-save']] : [])];
@@ -1571,7 +1606,7 @@ route(/^\/settings$/, async () => {
     ${li('#/settings/duos', 'i-users', t('duo_title'), t('duo_sub'))}
     ${li('#/settings/spotify', 'i-music', 'Spotify', t('spot_settings_sub'))}
     ${S.config?.discord ? `<button class="menu-li" id="dsc">${ic('i-discord')}<span class="grow">Discord<small>${t(me.discord ? 'discord_linked' : 'discord_link_sub')}</small></span></button>` : ''}
-    <label class="menu-li">${ic('i-heart')}<span class="grow">${t('push_title')}<small>${t('push_sub')}</small></span><span class="switch"><input type="checkbox" id="pushsw" ${pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 0) ? 'checked' : ''}><i></i></span></label>
+    <label class="menu-li">${ic('i-heart')}<span class="grow">${t('push_title')}<small>${t('push_sub')}</small></span><span class="switch"><input type="checkbox" id="pushsw" ${pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 1) ? 'checked' : ''}><i></i></span></label>
     ${isStandalone() ? '' : `<button class="menu-li" data-install>${ic('i-download')}<span class="grow">${t('download_app')}<small>${t('download_app_sub')}</small></span></button>`}
     <a class="menu-li" href="/api/me/export" download="kring-data.json">${ic('i-share')}<span class="grow">${t('download_data')}<small>${t('download_data_sub')}</small></span></a>
     <button class="menu-li" data-accounts>${ic('i-users')}<span class="grow">${t('acc_switch')}<small>${t('acc_switch_sub')}</small></span></button>
@@ -2349,16 +2384,22 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-accounts
   document.addEventListener('click', (e) => { if (fired && e.target.closest('[data-longpress-acc]')) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
   document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-longpress-acc]')) e.preventDefault(); }); }
 const CAT_EMOJI = { music: '🎵', sport: '⚽', gaming: '🎮', travel: '✈️', food: '🍕', animals: '🐶', nature: '🌲', fashion: '👟', beauty: '💄', art: '🎨', photography: '📷', film: '🎬', tech: '💻', cars: '🏎️', humor: '😂', school: '📚', dance: '💃', diy: '🛠️', science: '🔭', europe: '🇪🇺' };
+// ---------- taste signals (opening posts, visiting profiles, sharing, sound on) ----------
+const evq = []; let evT = null;
+function track(kind, data) { evq.push({ kind, ...data }); clearTimeout(evT); evT = setTimeout(() => { const events = evq.splice(0); if (events.length && S.me) api('/api/events', { method: 'POST', body: { events } }).catch(() => {}); }, 2000); }
+addEventListener('hashchange', () => { const h = location.hash; let m; if ((m = h.match(/^#\/p\/(\d+)/))) track('open', { postId: Number(m[1]) }); });
 // ---------- phone notifications ----------
+// Notifications are on by default: right after the first tap in the app we ask the browser once (it requires a tap).
+addEventListener('pointerup', () => { setTimeout(() => { if (S.me && pushSupported() && Notification.permission === 'default' && !LS.get('kring-push-asked', 0) && !document.querySelector('.sheet')) { LS.set('kring-push-asked', 1); enablePush(); } }, 400); }, { once: true });
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-async function enablePush() {
+async function enablePush(quiet = false) {
   if (!pushSupported()) { toast(isIOS() && !isStandalone() ? t('push_ios_install') : t('push_unsupported')); return false; }
   const perm = await Notification.requestPermission(); if (perm !== 'granted') { toast(t('push_denied')); return false; }
   try {
     const reg = await navigator.serviceWorker.ready; const { key } = await api('/api/push/key');
     const pad = '='.repeat((4 - (key.length % 4)) % 4); const raw = Uint8Array.from(atob((key + pad).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw }));
-    await api('/api/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint } }); LS.set('kring-push', 1); toast(t('push_on')); return true;
+    await api('/api/push/subscribe', { method: 'POST', body: { endpoint: sub.endpoint } }); LS.set('kring-push', 1); if (!quiet) toast(t('push_on')); return true;
   } catch { toast(t('push_unsupported')); return false; }
 }
 async function disablePush() { try { const reg = await navigator.serviceWorker.ready; const sub = await reg.pushManager.getSubscription(); if (sub) { await api('/api/push/subscribe', { method: 'DELETE', body: { endpoint: sub.endpoint } }); await sub.unsubscribe(); } } catch {} LS.set('kring-push', 0); }
@@ -2539,6 +2580,8 @@ async function syncConsent() {
   const inv = location.pathname.match(/^\/i\/([a-z0-9._]{3,30})\/?$/i);
   if (inv) { LS.set('kring-invite', inv[1].toLowerCase()); history.replaceState(null, '', '/#/signup'); }
   await refreshMe();
+  // Notifications allowed before: make sure this account on this device is subscribed (on by default, unless switched off).
+  if (S.me && pushSupported() && Notification.permission === 'granted' && LS.get('kring-push', 1) !== 0) enablePush(true).catch(() => {});
   // Opened from a notification of another account on this phone: switch to that account first.
   const asId = Number(new URLSearchParams(location.search).get('as'));
   if (asId) { history.replaceState(null, '', '/' + location.hash); if (S.me && S.me.id !== asId) { try { await api('/api/accounts/switch', { method: 'POST', body: { userId: asId } }); await refreshMe(); } catch {} } }

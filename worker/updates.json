@@ -2,15 +2,86 @@
   {
     "id": "2026-12-09",
     "date": "9 December 2026",
-    "title": { "en": "New in Kring", "nl": "Nieuw in Kring" },
+    "title": {
+      "en": "New in Kring",
+      "nl": "Nieuw in Kring"
+    },
     "items": [
-      { "emoji": "📤", "en": "Send posts and spins to friends", "nl": "Stuur posts en spins naar vrienden" },
-      { "emoji": "➕", "en": "Add any post to your story", "nl": "Zet elke post in je story" },
-      { "emoji": "🎨", "en": "Story tools: filters, drawing, colours", "nl": "Story-tools: filters, tekenen, kleuren" },
-      { "emoji": "❓", "en": "Question, scale and countdown stickers", "nl": "Vraag-, schaal- en aftelstickers" },
-      { "emoji": "✨", "en": "Pick your interests for For you", "nl": "Kies je interesses voor Voor jou" },
-      { "emoji": "👥", "en": "Up to 4 accounts + invite links", "nl": "Tot 4 accounts + uitnodigingslinks" },
-      { "emoji": "🛡️", "en": "AI Bot Hunter keeps bots out", "nl": "AI Bot Hunter houdt bots buiten" }
+      {
+        "emoji": "📤",
+        "en": "Send posts and spins to friends",
+        "nl": "Stuur posts en spins naar vrienden"
+      },
+      {
+        "emoji": "➕",
+        "en": "Add any post to your story",
+        "nl": "Zet elke post in je story"
+      },
+      {
+        "emoji": "🎨",
+        "en": "Story tools: filters, drawing, colours",
+        "nl": "Story-tools: filters, tekenen, kleuren"
+      },
+      {
+        "emoji": "❓",
+        "en": "Question, scale and countdown stickers",
+        "nl": "Vraag-, schaal- en aftelstickers"
+      },
+      {
+        "emoji": "✨",
+        "en": "Pick your interests for For you",
+        "nl": "Kies je interesses voor Voor jou"
+      },
+      {
+        "emoji": "👥",
+        "en": "Up to 4 accounts + invite links",
+        "nl": "Tot 4 accounts + uitnodigingslinks"
+      },
+      {
+        "emoji": "🛡️",
+        "en": "AI Bot Hunter keeps bots out",
+        "nl": "AI Bot Hunter houdt bots buiten"
+      }
+    ]
+  },
+  {
+    "id": "2026-12-09b",
+    "date": "9 December 2026",
+    "title": {
+      "en": "Stories got better",
+      "nl": "Stories zijn beter"
+    },
+    "items": [
+      {
+        "emoji": "💬",
+        "en": "Reply to stories and send quick reactions",
+        "nl": "Reageer op stories en stuur snelle reacties"
+      },
+      {
+        "emoji": "❤️",
+        "en": "Like a story",
+        "nl": "Like een story"
+      },
+      {
+        "emoji": "⏸️",
+        "en": "Hold a story to pause it",
+        "nl": "Houd een story vast om te pauzeren"
+      },
+      {
+        "emoji": "🔗",
+        "en": "New \"You too?\" sticker to start a chain",
+        "nl": "Nieuwe \"Jij ook?\"-sticker voor een ketting"
+      },
+      {
+        "emoji": "🎯",
+        "en": "Smarter For you page",
+        "nl": "Slimmere Voor jou-pagina"
+      },
+      {
+        "emoji": "🏳️",
+        "en": "Flag emoji now show on Windows",
+        "nl": "Vlag-emoji werken nu op Windows"
+      }
     ]
   }
 ]

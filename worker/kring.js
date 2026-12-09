@@ -219,7 +219,7 @@ function canTag(tagger, target) {
   if (mode === 'following') return follows(target.id, tagger.id);
   return true;
 }
-const STICKERS = ['post', 'location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
+const STICKERS = ['chain', 'post', 'location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
 const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 function cleanStickers(raw, user) {
@@ -241,6 +241,7 @@ function cleanStickers(raw, user) {
     }
     if (s.type === 'text' && STK_COLORS.includes(s.color)) o.color = s.color;
     if (s.type === 'ask') { o.q = clean(s.q, 80) || 'Ask me anything'; }
+    if (s.type === 'chain') { o.q = clean(s.q, 60); if (!o.q) continue; const root = Number(s.root) || 0; if (root && get("SELECT 1 x FROM posts WHERE id = ? AND kind = 'moment'", root)) o.root = root; }
     if (s.type === 'slider') { o.q = clean(s.q, 60); o.emoji = [...String(s.emoji || '😍')].slice(0, 2).join('').slice(0, 8); if (!o.q) continue; }
     if (s.type === 'countdown') { o.q = clean(s.q, 50); o.at = Math.round(num(s.at, now() + 60e3, now() + 366 * DAY, 0)); if (!o.q || !o.at) continue; }
     if (s.type === 'draw') {
@@ -263,6 +264,7 @@ function stickersOut(viewer, p) {
       const r = get('SELECT AVG(value) a, COUNT(*) n FROM slider_votes WHERE post_id = ?', p.id), mine = get('SELECT value FROM slider_votes WHERE post_id = ? AND user_id = ?', p.id, viewer.id)?.value;
       return { ...s, avg: r.n ? Math.round(r.a) : null, votes: r.n, mine: mine ?? null };
     }
+    if (s.type === 'chain') { const root = s.root || p.id; return { ...s, root, count: 1 + get(`SELECT COUNT(*) n FROM posts WHERE kind = 'moment' AND id != ? AND (stickers LIKE ? OR stickers LIKE ?)`, root, `%"root":${root},%`, `%"root":${root}}%`).n }; }
     if (s.type === 'countdown') return { ...s, reminded: !!get('SELECT 1 x FROM countdown_reminders WHERE post_id = ? AND user_id = ?', p.id, viewer.id) };
     if (s.type === 'ask' && p.user_id === viewer.id) return { ...s, answers: get('SELECT COUNT(*) n FROM story_answers WHERE post_id = ?', p.id).n };
     if (s.type !== 'poll') return s;
@@ -1968,11 +1970,29 @@ app.get('/api/sounds', auth, (req, res) => {
 });
 
 // ---------- watch signals for the algorithm ----------
+// What you watch, how long, how often and what you skip: the strongest signals for your For you page.
 app.post('/api/views', auth, (req, res) => {
-  const id = Number(req.body?.postId), ms = Math.max(0, Math.min(600000, Number(req.body?.ms) || 0)), done = req.body?.completed ? 1 : 0;
+  const b = req.body || {}, id = Number(b.postId), ms = Math.max(0, Math.min(600000, Number(b.ms) || 0)), done = b.completed ? 1 : 0;
+  const loops = Math.max(0, Math.min(50, Number(b.loops) || 0)), skipped = b.skipped && !done ? 1 : 0, dur = Math.max(0, Math.min(600000, Number(b.duration) || 0)) || null;
   if (!id || !get('SELECT 1 x FROM posts WHERE id = ?', id)) return res.json({ ok: true });
-  run(`INSERT INTO views (user_id, post_id, ms, completed, created_at) VALUES (?, ?, ?, ?, ?)
-    ON CONFLICT(user_id, post_id) DO UPDATE SET ms = MAX(ms, excluded.ms), completed = MAX(completed, excluded.completed), created_at = excluded.created_at`, req.user.id, id, ms, done, now());
+  run(`INSERT INTO views (user_id, post_id, ms, completed, loops, skipped, duration_ms, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, post_id) DO UPDATE SET ms = MAX(ms, excluded.ms), completed = MAX(completed, excluded.completed), loops = MAX(loops, excluded.loops),
+      skipped = CASE WHEN excluded.completed = 1 OR excluded.ms > views.ms THEN excluded.skipped ELSE views.skipped END, duration_ms = COALESCE(excluded.duration_ms, views.duration_ms), created_at = excluded.created_at`,
+    req.user.id, id, ms, done, loops, skipped, dur, now());
+  algo.forget(req.user.id);
+  res.json({ ok: true });
+});
+// Taps that say something about taste: opening a post, visiting a profile, sharing, turning the sound on.
+app.post('/api/events', auth, (req, res) => {
+  const list = (Array.isArray(req.body?.events) ? req.body.events : []).slice(0, 30);
+  if (limited('events:' + req.user.id, 600, 3600e3)) return res.json({ ok: true });
+  for (const e of list) {
+    if (!['open', 'profile', 'share', 'sound'].includes(e?.kind)) continue;
+    const pid = Number(e.postId) || null; let author = Number(e.userId) || null;
+    if (pid) author = get('SELECT user_id FROM posts WHERE id = ?', pid)?.user_id || author;
+    if (!author || author === req.user.id) continue;
+    run('INSERT INTO interactions (user_id, post_id, author_id, kind, created_at) VALUES (?, ?, ?, ?, ?)', req.user.id, pid, author, e.kind, now());
+  }
   res.json({ ok: true });
 });
 
@@ -2793,6 +2813,7 @@ async function maintenance() {
   for (const u of all("SELECT id, song FROM users WHERE song IS NOT NULL AND song NOT LIKE '%\"preview\"%' AND song NOT LIKE '%\"type\":\"sound\"%' AND song NOT LIKE '%\"type\":\"deezer\"%' LIMIT 25")) {
     try { const m = await withPreview(JSON.parse(u.song)); if (m.preview) run('UPDATE users SET song = ? WHERE id = ?', JSON.stringify(m), u.id); } catch {}
   }
+  run('DELETE FROM interactions WHERE created_at < ?', now() - 90 * DAY);
   // IP addresses: forget them after 90 days.
   run('UPDATE users SET signup_ip = NULL WHERE signup_ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
   run('UPDATE users SET last_ip = NULL, last_ip_at = NULL WHERE last_ip IS NOT NULL AND last_ip_at < ?', now() - 90 * DAY);

@@ -1,3 +1,5 @@
+/* Flag emoji for Windows (which has none): Twemoji country flags, CC BY 4.0, self-hosted. Only used for flag characters. */
+@font-face { font-family: "Twemoji Country Flags"; unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E0063, U+E0065, U+E0067, U+E006C, U+E006E, U+E0073-E0074, U+E0077, U+E007F; src: url('/fonts/TwemojiCountryFlags.woff2') format('woff2'); font-display: swap; }
 /* Kring design system */
 :root{
   --grad:linear-gradient(135deg,#ff2e63 0%,#ff7a3d 55%,#ffb02e 100%);
@@ -14,7 +16,7 @@
 }
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink)}
-body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+body{font:15px/1.45 "Twemoji Country Flags",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
 button,input,textarea,select{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;cursor:pointer}
 a{color:inherit;text-decoration:none}
@@ -680,3 +682,20 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .cat-grid { display: flex; flex-wrap: wrap; gap: 8px; }
 .cat { border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 8px 14px; font: 600 14px/1.2 inherit; cursor: pointer; transition: all .15s; }
 .cat.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+/* story viewer: reply bar, reactions, pause, chain sticker */
+.mv-reply { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; padding: 10px 12px calc(12px + var(--safe-b, 0px)); background: linear-gradient(transparent, rgba(0,0,0,.55)); }
+.mv-reacts { display: flex; justify-content: center; gap: 10px; margin-bottom: 8px; opacity: 0; transform: translateY(8px); transition: all .2s; pointer-events: none; }
+.typing .mv-reacts, .mv-reply:hover .mv-reacts { opacity: 1; transform: none; pointer-events: auto; }
+.mv-reacts button { font-size: 28px; background: none; border: 0; cursor: pointer; transition: transform .15s; }
+.mv-reacts button:hover { transform: scale(1.2); } .mv-reacts button.pop { transform: scale(1.6); }
+.mv-form { display: flex; gap: 6px; align-items: center; }
+.mv-form .input { flex: 1; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.55); color: #fff; border-radius: 999px; padding: 10px 16px; }
+.mv-form .input::placeholder { color: rgba(255,255,255,.8); }
+.mv-form .ib { color: #fff; } .mv-form .ib.on { color: #ff3d5a; } .mv-form .ib.on svg { fill: currentColor; }
+.paused .mv-bars, .paused .mv-head, .paused .mv-music { opacity: .25; transition: opacity .2s; }
+.mv-viewers { bottom: calc(16px + var(--safe-b, 0px)); }
+.stk-chain { background: #fff; color: #101014; border-radius: 16px; padding: 10px 14px; display: flex; flex-direction: column; align-items: center; gap: 4px; white-space: normal; min-width: 170px; }
+.stk-chain small { color: #8a8a96; font-size: 12px; }
+.chain-btn { border: 0; border-radius: 999px; padding: 6px 14px; background: var(--grad); color: #fff; font: 700 13px/1 inherit; cursor: pointer; }
+.has-reply .mv-music { bottom: calc(76px + var(--safe-b, 0px)) !important; }
