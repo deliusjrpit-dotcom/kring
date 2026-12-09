@@ -2712,15 +2712,59 @@ function algoMetrics(days = 14) {
     out.daily.push({ day: new Date(to).toISOString().slice(5, 10), views: v.n, likeRate: v.n ? Math.round((l / v.n) * 1000) / 10 : 0, skipRate: v.n ? Math.round(((v.s || 0) / v.n) * 1000) / 10 : 0 });
   }
   let a = {}, b = null; try { a = JSON.parse(meta.get('algo_a') || '{}'); b = JSON.parse(meta.get('algo_b') || 'null'); } catch {}
-  return { ...out, weights: { A: a, B: b }, since: meta.get('algo_b_since') ? Number(meta.get('algo_b_since')) : null };
+  return { ...out, weights: { A: a, B: b }, since: meta.get('algo_b_since') ? Number(meta.get('algo_b_since')) : null, auto: meta.get('algo_auto') !== 'off', history: JSON.parse(meta.get('algo_history') || '[]') };
 }
 const ALGO_KEYS = { close: [0, 3], interest: [0, 3], quality: [0, 3], picked: [0, 1.5], seen: [0, 1], freshH: [6, 336] };
 const cleanWeights = (w) => { const o = {}; for (const [k, [lo, hi]] of Object.entries(ALGO_KEYS)) if (w && w[k] !== undefined && w[k] !== '' && Number.isFinite(Number(w[k]))) o[k] = Math.max(lo, Math.min(hi, Number(w[k]))); return o; };
+// ---------- automatic tuning (AI Analyst) ----------
+// Every day: if no test runs, try a small change to one weight on half of the users. After at least 5 days and enough
+// views in both groups, keep B only if it is clearly better (score per view, significant); otherwise drop it. Then try the next.
+const DEFAULT_W = { close: 0.5, interest: 1.4, quality: 0.8, picked: 1, seen: 0.15, freshH: 72 };
+const MIN_VIEWS = 300;
+function groupStats(par, since) {
+  const v = get(`SELECT COUNT(*) n, SUM(v.skipped) sk, SUM(v.completed) done FROM views v JOIN posts p ON p.id = v.post_id WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.user_id != v.user_id`, since, par);
+  const pos = get(`SELECT COUNT(*) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.user_id != v.user_id
+    AND (EXISTS (SELECT 1 FROM likes x WHERE x.user_id = v.user_id AND x.post_id = v.post_id) OR EXISTS (SELECT 1 FROM saves x WHERE x.user_id = v.user_id AND x.post_id = v.post_id) OR v.completed = 1 OR v.loops > 0)`, since, par).n;
+  // "good view" = liked, saved, watched to the end or watched again; "bad view" = skipped within 2 seconds
+  return { n: v.n, good: pos, bad: v.sk || 0 };
+}
+function autoTune() {
+  if (meta.get('algo_auto') === 'off') return;
+  const b = JSON.parse(meta.get('algo_b') || 'null'), since = Number(meta.get('algo_b_since') || 0);
+  if (b && since) {
+    const age = now() - since, A = groupStats(0, since), B = groupStats(1, since);
+    if (age < 5 * DAY) return;
+    if ((A.n < MIN_VIEWS || B.n < MIN_VIEWS) && age < 21 * DAY) return; // wait for more data
+    const rate = (g) => (g.good - g.bad) / Math.max(1, g.n);
+    const pa = A.good / Math.max(1, A.n), pb = B.good / Math.max(1, B.n), pp = (A.good + B.good) / Math.max(1, A.n + B.n);
+    const z = (pb - pa) / Math.sqrt(Math.max(1e-9, pp * (1 - pp) * (1 / Math.max(1, A.n) + 1 / Math.max(1, B.n))));
+    const win = A.n >= MIN_VIEWS && B.n >= MIN_VIEWS && z > 1.96 && rate(B) > rate(A) * 1.03;
+    if (win) meta.set('algo_a', JSON.stringify({ ...JSON.parse(meta.get('algo_a') || '{}'), ...b }));
+    meta.set('algo_b', 'null'); meta.set('algo_b_since', ''); rankCache.clear();
+    const hist = JSON.parse(meta.get('algo_history') || '[]');
+    hist.unshift({ at: now(), weights: b, result: win ? 'kept' : 'dropped', A: { n: A.n, good: A.good, bad: A.bad }, B: { n: B.n, good: B.good, bad: B.bad }, z: Math.round(z * 100) / 100 });
+    meta.set('algo_history', JSON.stringify(hist.slice(0, 30)));
+    team.log('analyst', win ? 'algorithm test won – now used for everyone' : 'algorithm test dropped', '', `${JSON.stringify(b)} · good/view A ${(pa * 100).toFixed(1)}% vs B ${(pb * 100).toFixed(1)}% · z=${z.toFixed(2)}`);
+    return;
+  }
+  // Start the next experiment: change one weight by 20–35%, never one that was just tried and dropped.
+  if (get('SELECT COUNT(DISTINCT user_id) n FROM views WHERE created_at > ?', now() - 7 * DAY).n < 20) return; // too few active people for a fair test
+  const cur = { ...DEFAULT_W, ...JSON.parse(meta.get('algo_a') || '{}') };
+  const hist = JSON.parse(meta.get('algo_history') || '[]').slice(0, 6);
+  const keys = Object.keys(DEFAULT_W).filter((k) => !hist.slice(0, 2).some((h) => h.result === 'dropped' && Object.keys(h.weights)[0] === k));
+  const k = keys[Math.floor(Math.random() * keys.length)] || 'interest';
+  const [lo, hi] = ALGO_KEYS[k], f = (Math.random() < 0.5 ? -1 : 1) * (0.2 + Math.random() * 0.15);
+  const val = Math.round(Math.max(lo, Math.min(hi, cur[k] * (1 + f))) * 100) / 100;
+  meta.set('algo_b', JSON.stringify({ [k]: val })); meta.set('algo_b_since', now()); rankCache.clear();
+  team.log('analyst', 'started an algorithm test', '', `${k}: ${cur[k]} → ${val} for half of the users`);
+}
 admin.get('/algo', ownerOnly, (req, res) => res.json(algoMetrics(Math.max(3, Math.min(60, Number(req.query.days) || 14)))));
 admin.post('/algo', ownerOnly, (req, res) => {
   const act = req.body?.action;
   if (act === 'test') { meta.set('algo_b', JSON.stringify(cleanWeights(req.body.weights))); meta.set('algo_b_since', now()); }
   else if (act === 'stop') { meta.set('algo_b', 'null'); meta.set('algo_b_since', ''); }
+  else if (act === 'auto') meta.set('algo_auto', req.body.on ? 'on' : 'off');
+  else if (act === 'tune') autoTune();
   else if (act === 'promote') { const b = JSON.parse(meta.get('algo_b') || 'null'); if (b) { meta.set('algo_a', JSON.stringify({ ...JSON.parse(meta.get('algo_a') || '{}'), ...b })); meta.set('algo_b', 'null'); meta.set('algo_b_since', ''); } }
   else return fail(res, 400, 'bad_request');
   rankCache.clear(); modLog(req.user, 'algorithm: ' + act, null, JSON.stringify(req.body.weights || ''));
@@ -2915,6 +2959,8 @@ async function maintenance() {
   await judgeChain;
   const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date()));
   if (hour >= 8) await team.dailyReport().catch(() => {});
+  // Daily: tune the algorithm on real behaviour (A/B tests run by AI Analyst).
+  if (hour === 5 && now() - Number(meta.get('algo_tuned') || 0) > 20 * 3600e3) { meta.set('algo_tuned', now()); try { autoTune(); } catch (e) { team.log('analyst', 'auto-tune failed', '', String(e).slice(0, 120)); } }
   // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
   if (hour === 4 && now() - Number(meta.get('name_scan') || 0) > 20 * 3600e3) { meta.set('name_scan', now()); await scanNames().catch(() => {}); }
   // Older posts with music from Spotify, SoundCloud or YouTube: find a preview so the music plays by itself.

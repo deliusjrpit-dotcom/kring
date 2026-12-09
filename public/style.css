@@ -722,3 +722,4 @@ a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
 .ab-table { width: 100%; border-collapse: collapse; font-size: 14px; } .ab-table th, .ab-table td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .ab-table td.up { color: #16a34a; font-weight: 700; } .ab-table td.down { color: #dc2626; font-weight: 700; }
 .ab-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; } .ab-f { margin: 0; }
+.statrow small.up { color: #16a34a; font-weight: 700; }

@@ -2220,7 +2220,10 @@ async function hqAlgo(box) {
   const bars = d.daily.map((x) => `<div class="ab-day" title="${x.day}: ${x.views} views, ${x.likeRate}% likes, ${x.skipRate}% skips"><i class="lk" style="height:${(x.likeRate / max) * 100}%"></i><i class="sk" style="height:${(x.skipRate / max) * 100}%"></i><small>${x.day.slice(3)}</small></div>`).join('');
   const W = { ...DEF, ...d.weights.A }, B = d.weights.B;
   const field = (k) => `<label class="field ab-f"><span>${t('algo_w_' + k)}</span><input class="input" type="number" step="0.05" data-w="${k}" value="${B?.[k] ?? W[k]}"></label>`;
+  const hist = (d.history || []).slice(0, 8).map((h) => `<div class="statrow"><span>${new Date(h.at).toLocaleDateString(S.lang)} · ${Object.entries(h.weights).map(([k, v]) => t('algo_w_' + k) + ' → ' + v).join(', ')}</span><small class="${h.result === 'kept' ? 'up' : ''}">${t(h.result === 'kept' ? 'algo_kept' : 'algo_dropped')}</small></div>`).join('');
   box.innerHTML = `<div class="pad">
+    <div class="card"><label class="row" style="gap:10px;align-items:center"><span class="grow"><b>${t('algo_auto')}</b><br><small class="muted">${t('algo_auto_text')}</small></span><span class="switch"><input type="checkbox" id="abauto" ${d.auto ? 'checked' : ''}><i></i></span></label>
+      ${hist ? `<h4 style="margin:14px 0 4px">${t('algo_history')}</h4>${hist}` : ''}</div>
     <div class="card"><h4>${ic('i-star')} ${t('algo_title')}</h4><p class="small" style="margin-top:0">${t('algo_text')}</p>
       <div class="ab-chart">${bars}</div><p class="hint"><span class="dot lk"></span> ${t('algo_like')} &nbsp; <span class="dot sk"></span> ${t('algo_skip')}</p></div>
     <div class="card"><h4>${t(B ? 'algo_ab_running' : 'algo_ab_none')}</h4>${B ? `<p class="small muted">${t('algo_ab_since', { d: new Date(d.since).toLocaleDateString(S.lang) })}</p>` : ''}
@@ -2230,7 +2233,8 @@ async function hqAlgo(box) {
       <details ${B ? '' : 'open'}><summary>${t(B ? 'algo_change_b' : 'algo_start')}</summary><div class="ab-grid">${Object.keys(DEF).map(field).join('')}</div><p class="hint">${t('algo_w_help')}</p>
         <button class="btn primary sm" id="abgo">${t(B ? 'algo_change_b' : 'algo_start')}</button></details>
       ${B ? `<div class="row" style="gap:8px;margin-top:12px"><button class="btn sm primary" id="abpro">${t('algo_promote')}</button><button class="btn sm" id="abstop">${t('algo_stop')}</button></div>` : ''}</div></div>`;
-  const send = async (action, weights) => { try { await api('/api/admin/algo', { method: 'POST', body: { action, weights } }); toast(t('done')); hqAlgo(box); } catch (err) { toast(errText(err)); } };
+  const send = async (action, weights, on) => { try { await api('/api/admin/algo', { method: 'POST', body: { action, weights, on } }); toast(t('done')); hqAlgo(box); } catch (err) { toast(errText(err)); } };
+  $('#abauto').onchange = (e) => send('auto', undefined, e.target.checked);
   $('#abgo').onclick = () => { const w = {}; $$('[data-w]', box).forEach((i) => { if (Number(i.value) !== W[i.dataset.w]) w[i.dataset.w] = Number(i.value); }); if (!Object.keys(w).length) return toast(t('algo_same')); send('test', w); };
   $('#abpro')?.addEventListener('click', async () => { if (await confirmSheet(t('algo_promote'), t('algo_promote_q'), t('algo_promote'))) send('promote'); });
   $('#abstop')?.addEventListener('click', () => send('stop'));
