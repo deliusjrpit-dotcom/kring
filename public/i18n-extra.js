@@ -318,3 +318,19 @@
 (function () { const I = window.KRING_I18N;
   Object.assign(I.en, { verify_withdraw: 'Withdraw request', verify_withdraw_q: 'Your video and document are deleted right away. You can send a new request later.' });
   Object.assign(I.nl, { verify_withdraw: 'Aanvraag intrekken', verify_withdraw_q: 'Je video en document worden meteen gewist. Je kunt later een nieuwe aanvraag doen.' }); })();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { agent_bothunter: 'Finds bot accounts: blocks clear bots, sends doubtful ones to you', agent_curator: 'Lets the AI accounts post free-to-use videos as spins', hunt_now: 'Scan for bots now', hunt_done: '{checked} checked · {blocked} blocked · {queued} to the queue', curate_now: 'Let an AI account post a spin', curate_done: '@{u} posted “{t}”', curate_none: 'Nothing suitable found right now – try again.' });
+  Object.assign(I.nl, { agent_bothunter: 'Spoort bot-accounts op: blokkeert duidelijke bots, twijfelgevallen gaan naar jou', agent_curator: 'Laat de AI-accounts rechtenvrije video’s als spins plaatsen', hunt_now: 'Nu op bots scannen', hunt_done: '{checked} gecheckt · {blocked} geblokkeerd · {queued} naar de wachtrij', curate_now: 'Laat een AI-account een spin plaatsen', curate_done: '@{u} plaatste “{t}”', curate_none: 'Nu niks geschikts gevonden – probeer het nog eens.' });
+})();
+(function () {
+  const I = window.KRING_I18N;
+  Object.assign(I.en, { stk_ask: 'Question', stk_slider: 'Scale', stk_countdown: 'Countdown', ask_default: 'Ask me something!', ask_ph: 'Type something…', ask_sent: 'Sent! Only they can see your answer.', ask_private: 'Only the person who posted this story sees your answer.', ask_answers: 'Answers ({n})', ask_none: 'No answers yet.',
+    slider_q: 'How much do you like…?', slider_avg: 'Average', slider_result: '{n} votes · average {a}%', cd_title_ph: 'What are you counting down to?', cd_remind: 'Remind me', cd_reminded: 'Reminder on', cd_done: 'Now!', cd_d: 'd', cd_h: 'h', cd_invalid: 'Fill in a title and a time in the future.',
+    draw: 'Draw', draw_size: 'Brush size', flt_none: 'Normal', flt_noord: 'Noord', flt_zomer: 'Zomer', flt_gracht: 'Gracht', flt_retro: 'Retro', flt_mist: 'Mist', flt_nacht: 'Nacht', flt_zw: 'Z/W',
+    n_story_answer: '{u} answered your story: {text}', n_countdown: 'Countdown finished: {text}' });
+  Object.assign(I.nl, { stk_ask: 'Vraag', stk_slider: 'Schaal', stk_countdown: 'Aftellen', ask_default: 'Vraag me iets!', ask_ph: 'Typ iets…', ask_sent: 'Verstuurd! Alleen zij zien je antwoord.', ask_private: 'Alleen degene die deze story plaatste, ziet je antwoord.', ask_answers: 'Antwoorden ({n})', ask_none: 'Nog geen antwoorden.',
+    slider_q: 'Hoe leuk vind je…?', slider_avg: 'Gemiddelde', slider_result: '{n} stemmen · gemiddeld {a}%', cd_title_ph: 'Waar tel je naartoe af?', cd_remind: 'Herinner me', cd_reminded: 'Herinnering staat aan', cd_done: 'Nu!', cd_d: 'd', cd_h: 'u', cd_invalid: 'Vul een titel in en een tijd in de toekomst.',
+    draw: 'Tekenen', draw_size: 'Dikte', flt_none: 'Normaal', flt_noord: 'Noord', flt_zomer: 'Zomer', flt_gracht: 'Gracht', flt_retro: 'Retro', flt_mist: 'Mist', flt_nacht: 'Nacht', flt_zw: 'Z/W',
+    n_story_answer: '{u} reageerde op je story: {text}', n_countdown: 'Aftellen is klaar: {text}' });
+})();

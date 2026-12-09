@@ -270,6 +270,32 @@ CREATE TABLE IF NOT EXISTS temp_kv (
   v TEXT NOT NULL,
   exp INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS story_answers (
+  id INTEGER PRIMARY KEY,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS slider_votes (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  value INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS countdown_reminders (
+  post_id INTEGER NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  owner_id INTEGER,
+  title TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS curated (
+  source TEXT PRIMARY KEY,      -- e.g. commons:File:Cat Plays.webm
+  post_id INTEGER,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS backups (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,           -- encrypted file in the media store (EU)
@@ -361,7 +387,7 @@ export function bindDb(state) {
   storage = state.storage; sql = state.storage.sql;
   for (const stmt of SCHEMA.replace(/--[^\n]*/g, '').split(/;\s*\n/).map((x) => x.trim()).filter(Boolean)) sql.exec(stmt);
   // Columns added after the first launch.
-  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT', 'ALTER TABLE posts ADD COLUMN stickers TEXT', "ALTER TABLE users ADD COLUMN allow_tags TEXT NOT NULL DEFAULT 'everyone'", 'ALTER TABLE verify_requests ADD COLUMN video TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc TEXT', 'ALTER TABLE verify_requests ADD COLUMN ai_check TEXT', 'ALTER TABLE posts ADD COLUMN duo_id INTEGER', 'ALTER TABLE posts ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN status TEXT', 'ALTER TABLE users ADD COLUMN totp_secret TEXT', 'ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE sessions ADD COLUMN ua TEXT', 'ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN invited_by INTEGER', 'ALTER TABLE verify_requests ADD COLUMN method TEXT', 'ALTER TABLE verify_requests ADD COLUMN code TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc_blur TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc_blurred INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE posts ADD COLUMN ai_detected REAL', 'ALTER TABLE posts ADD COLUMN political INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN account_label TEXT', 'ALTER TABLE users ADD COLUMN hide_ai INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN less_politics INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE verify_requests ADD COLUMN decided_by_ai INTEGER NOT NULL DEFAULT 0']) { try { sql.exec(m); } catch { /* already there */ } }
+  for (const m of ['ALTER TABLE comments ADD COLUMN parent_id INTEGER REFERENCES comments(id) ON DELETE CASCADE', 'ALTER TABLE users ADD COLUMN interests_reset INTEGER', 'ALTER TABLE stats_views ADD COLUMN region TEXT', 'ALTER TABLE posts ADD COLUMN stickers TEXT', "ALTER TABLE users ADD COLUMN allow_tags TEXT NOT NULL DEFAULT 'everyone'", 'ALTER TABLE verify_requests ADD COLUMN video TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc TEXT', 'ALTER TABLE verify_requests ADD COLUMN ai_check TEXT', 'ALTER TABLE posts ADD COLUMN duo_id INTEGER', 'ALTER TABLE posts ADD COLUMN view_once INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN status TEXT', 'ALTER TABLE users ADD COLUMN totp_secret TEXT', 'ALTER TABLE users ADD COLUMN totp_on INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE sessions ADD COLUMN ua TEXT', 'ALTER TABLE posts ADD COLUMN media_alt TEXT', 'ALTER TABLE posts ADD COLUMN credit TEXT', 'ALTER TABLE users ADD COLUMN bot_score REAL', 'ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN invited_by INTEGER', 'ALTER TABLE verify_requests ADD COLUMN method TEXT', 'ALTER TABLE verify_requests ADD COLUMN code TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc_blur TEXT', 'ALTER TABLE verify_requests ADD COLUMN doc_blurred INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE posts ADD COLUMN ai_detected REAL', 'ALTER TABLE posts ADD COLUMN political INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN account_label TEXT', 'ALTER TABLE users ADD COLUMN hide_ai INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE users ADD COLUMN less_politics INTEGER NOT NULL DEFAULT 0', 'ALTER TABLE verify_requests ADD COLUMN decided_by_ai INTEGER NOT NULL DEFAULT 0']) { try { sql.exec(m); } catch { /* already there */ } }
   try { sql.exec('PRAGMA foreign_keys = ON'); } catch { /* not allowed: DO enforces them already */ }
 }
 export const get = (q, ...a) => sql.exec(q, ...fix(a)).toArray()[0];

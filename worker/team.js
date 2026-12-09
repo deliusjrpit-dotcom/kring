@@ -1,10 +1,12 @@
-// The Kring AI team. Every agent runs on your own machine:
+// The Kring AI team (runs on Cloudflare Workers AI, or your own Ollama server if LLM_URL is set):
 //  - Guardian  checks every upload, comment and message (local vision + text models, see moderation.js)
 //  - Judge     handles user reports
 //  - Shield    stops spam and bot accounts
 //  - Verify    advises on verification-badge requests
 //  - Helper    answers user questions in the app
 //  - Analyst   writes a daily report for the owner
+//  - Bot Hunter finds bot accounts, blocks clear ones and sends doubtful ones to the queue
+//  - Curator   lets the AI accounts post free-to-use videos (Wikimedia Commons) as spins
 // Judge, Verify, Helper and Analyst use Mistral (made in France): on your own Ollama server if LLM_URL is set, otherwise through Cloudflare Workers AI.
 // Without Ollama they fall back to simple rules, and anything unclear goes to the owner.
 import { get, all, run } from './db.js';
@@ -16,7 +18,7 @@ const LLM_URL = () => ENV.LLM_URL || '';            // your own Ollama server (o
 const LLM_MODEL = () => ENV.LLM_MODEL || 'mistral';
 const AGENTS = {
   guardian: 'AI Guardian', judge: 'AI Judge', shield: 'AI Shield',
-  verify: 'AI Verify', helper: 'AI Helper', analyst: 'AI Analyst',
+  verify: 'AI Verify', helper: 'AI Helper', analyst: 'AI Analyst', bothunter: 'AI Bot Hunter', curator: 'AI Curator',
 };
 
 async function llm(system, user, json = true, timeoutMs = 60000) {

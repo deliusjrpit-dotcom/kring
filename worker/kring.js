@@ -184,7 +184,7 @@ function postOut(viewer, p, author) {
   const locked = isLocked(viewer, p);
   const o = {
     id: p.id, kind: p.kind, caption: locked ? '' : p.caption, isVideo: !!p.is_video,
-    media: locked ? null : mediaUrl(p.media), thumb: locked ? null : mediaUrl(p.thumb),
+    media: locked ? null : mediaUrl(p.media), mediaAlt: locked || !p.media_alt ? undefined : mediaUrl(p.media_alt), credit: p.credit || undefined, thumb: locked ? null : mediaUrl(p.thumb),
     width: p.width, height: p.height, duration: p.duration, country: p.country,
     audience: p.audience, unlockAt: p.unlock_at, locked, status: p.status, createdAt: p.created_at,
     music: locked ? null : parseMusic(p.music), aiGenerated: !!p.ai_generated || p.ai_detected >= 0.8, aiDetected: !p.ai_generated && p.ai_detected >= 0.8, political: !!p.political,
@@ -216,7 +216,8 @@ function canTag(tagger, target) {
   if (mode === 'following') return follows(target.id, tagger.id);
   return true;
 }
-const STICKERS = ['location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji'];
+const STICKERS = ['location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
+const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 function cleanStickers(raw, user) {
   let list; try { list = JSON.parse(raw || '[]'); } catch { return { list: [] }; }
@@ -235,15 +236,32 @@ function cleanStickers(raw, user) {
       if (!u || !canTag(user, u)) continue;
       o.text = u.username; o.uid = u.id; mentions.push(u);
     }
+    if (s.type === 'text' && STK_COLORS.includes(s.color)) o.color = s.color;
+    if (s.type === 'ask') { o.q = clean(s.q, 80) || 'Ask me anything'; }
+    if (s.type === 'slider') { o.q = clean(s.q, 60); o.emoji = [...String(s.emoji || '😍')].slice(0, 2).join('').slice(0, 8); if (!o.q) continue; }
+    if (s.type === 'countdown') { o.q = clean(s.q, 50); o.at = Math.round(num(s.at, now() + 60e3, now() + 366 * DAY, 0)); if (!o.q || !o.at) continue; }
+    if (s.type === 'draw') {
+      // Free drawing: up to 30 strokes, each up to 300 points, coordinates 0–1000 on the photo.
+      o.x = 0.5; o.y = 0.5; o.scale = 1; o.rot = 0;
+      o.paths = (Array.isArray(s.paths) ? s.paths : []).slice(0, 30).map((pth) => ({ c: STK_COLORS.includes(pth?.c) ? pth.c : '#ffffff', w: Math.round(num(pth?.w, 2, 40, 8)),
+        pts: (Array.isArray(pth?.pts) ? pth.pts : []).slice(0, 300).map((pt) => [Math.round(num(pt?.[0], 0, 1000, 0)), Math.round(num(pt?.[1], 0, 1000, 0))]) })).filter((pth) => pth.pts.length >= 2);
+      if (!o.paths.length || out.some((x) => x.type === 'draw')) continue;
+    }
     if (s.type === 'poll') { o.q = clean(s.q, 80); o.options = (Array.isArray(s.options) ? s.options : []).slice(0, 4).map((x) => clean(x, 30)).filter(Boolean); if (!o.q || o.options.length < 2) continue; }
     out.push(o);
   }
-  const words = out.map((o) => [o.text, o.q, ...(o.options || [])].filter(Boolean).join(' ')).join('\n');
+  const words = out.map((o) => [o.text, o.q, o.emoji, ...(o.options || [])].filter(Boolean).join(' ')).join('\n');
   return { list: out, mentions, words };
 }
 function stickersOut(viewer, p) {
   let list; try { list = p.stickers ? JSON.parse(p.stickers) : []; } catch { list = []; }
   return list.map((s) => {
+    if (s.type === 'slider') {
+      const r = get('SELECT AVG(value) a, COUNT(*) n FROM slider_votes WHERE post_id = ?', p.id), mine = get('SELECT value FROM slider_votes WHERE post_id = ? AND user_id = ?', p.id, viewer.id)?.value;
+      return { ...s, avg: r.n ? Math.round(r.a) : null, votes: r.n, mine: mine ?? null };
+    }
+    if (s.type === 'countdown') return { ...s, reminded: !!get('SELECT 1 x FROM countdown_reminders WHERE post_id = ? AND user_id = ?', p.id, viewer.id) };
+    if (s.type === 'ask' && p.user_id === viewer.id) return { ...s, answers: get('SELECT COUNT(*) n FROM story_answers WHERE post_id = ?', p.id).n };
     if (s.type !== 'poll') return s;
     const counts = s.options.map((_, i) => get('SELECT COUNT(*) n FROM poll_votes WHERE post_id = ? AND option = ?', p.id, i).n);
     const mine = get('SELECT option FROM poll_votes WHERE post_id = ? AND user_id = ?', p.id, viewer.id)?.option;
@@ -999,6 +1017,35 @@ app.post('/api/posts/:id/seen', auth, (req, res) => {
   run('INSERT OR IGNORE INTO story_views (post_id, user_id, at) VALUES (?, ?, ?)', p.id, req.user.id, now());
   res.json({ ok: true });
 });
+// Story stickers people react to: questions, sliders and countdowns.
+app.post('/api/posts/:id/answer', auth, async (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  if (!stickersOut(req.user, p).some((s) => s.type === 'ask') || p.user_id === req.user.id) return fail(res, 400, 'bad_request');
+  const text = clean(req.body?.text, 200); if (!text) return fail(res, 400, 'empty');
+  if (limited('answer:' + req.user.id, 20, 3600e3)) return fail(res, 429, 'too_many');
+  const c = await guard.checkText(text); if (c.verdict === 'block') return fail(res, 400, 'text_not_allowed');
+  run('INSERT INTO story_answers (post_id, user_id, text, created_at) VALUES (?, ?, ?, ?)', p.id, req.user.id, text, now());
+  notify(p.user_id, req.user.id, 'story_answer', p.id, text.slice(0, 80));
+  res.json({ ok: true });
+});
+app.post('/api/posts/:id/slide', auth, (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  if (!stickersOut(req.user, p).some((s) => s.type === 'slider')) return fail(res, 400, 'bad_request');
+  run('INSERT INTO slider_votes (post_id, user_id, value) VALUES (?, ?, ?) ON CONFLICT(post_id, user_id) DO UPDATE SET value = excluded.value', p.id, req.user.id, Math.round(num(req.body?.value, 0, 100, 50)));
+  res.json({ slider: stickersOut(req.user, p).find((s) => s.type === 'slider') });
+});
+app.post('/api/posts/:id/remind', auth, (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  const cd = stickersOut(req.user, p).find((s) => s.type === 'countdown'); if (!cd) return fail(res, 400, 'bad_request');
+  if (get('SELECT 1 x FROM countdown_reminders WHERE post_id = ? AND user_id = ?', p.id, req.user.id)) run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', p.id, req.user.id);
+  else run('INSERT INTO countdown_reminders (post_id, user_id, owner_id, title, at) VALUES (?, ?, ?, ?, ?)', p.id, req.user.id, p.user_id, cd.q, cd.at);
+  res.json({ reminded: !!get('SELECT 1 x FROM countdown_reminders WHERE post_id = ? AND user_id = ?', p.id, req.user.id) });
+});
+app.get('/api/posts/:id/answers', auth, (req, res) => {
+  const p = get('SELECT * FROM posts WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id); if (!p) return fail(res, 404, 'not_found');
+  res.json({ answers: all('SELECT a.*, u.username, u.display_name, u.avatar, u.verified FROM story_answers a JOIN users u ON u.id = a.user_id WHERE a.post_id = ? ORDER BY a.id DESC LIMIT 300', p.id)
+    .map((a) => ({ id: a.id, text: a.text, createdAt: a.created_at, user: userOut(get('SELECT * FROM users WHERE id = ?', a.user_id)) })) });
+});
 app.get('/api/posts/:id/viewers', auth, (req, res) => {
   const p = get('SELECT * FROM posts WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id);
   if (!p) return fail(res, 404, 'not_found');
@@ -1118,8 +1165,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -1960,7 +2007,7 @@ function mayLoadMedia(user, name) {
   if (get('SELECT 1 x FROM users WHERE status LIKE ?', '%' + name + '%')) return true;
   if (get('SELECT 1 x FROM ads WHERE media = ? OR thumb = ?', name, name)) return true;
   if (get('SELECT 1 x FROM sounds WHERE file = ?', name)) return true;
-  const p = get('SELECT * FROM posts WHERE media = ? OR thumb = ?', name, name);
+  const p = get('SELECT * FROM posts WHERE media = ? OR thumb = ? OR media_alt = ?', name, name, name);
   if (!p) return false;
   if (isLocked(user, p) && !isMod(user)) return false;
   return canSee(user, p, null, { modBypass: true });
@@ -2380,6 +2427,131 @@ admin.get('/stats', ownerOnly, (req, res) => {
     watchedSpins: get('SELECT COUNT(*) n FROM views WHERE created_at > ? AND completed = 1', since).n };
   res.json({ days, from, perDay, pages, devices, countries, regions, langs, interests: top(tagCount), likedCountries: top(likedCountries), engagement, consent: { yes: consenting, total } });
 });
+// ---------- AI Curator: real spins for the AI accounts ----------
+// Short, free-to-use videos (public domain, CC0, CC BY, CC BY-SA) from Wikimedia Commons, with the maker credited.
+// Copyrighted videos (YouTube, TikTok, films, music videos) are never used. Every video is checked by AI Guardian first,
+// stored in the EU like everything else, and marked as posted by an AI account.
+const COMMONS = 'https://commons.wikimedia.org/w/api.php';
+const CURATE_CATS = ['Videos of cats', 'Videos of dogs', 'Videos of kittens', 'Videos of horses', 'Videos of goats', 'Videos of ducks', 'Videos of waterfalls', 'Time-lapse videos', 'Videos of fireworks', 'Videos of snow', 'Videos of trains', 'Videos of skateboarding', 'Videos of surfing', 'Videos of street performers', 'Videos of cooking', 'Videos of juggling', 'Drone videos', 'Videos of sunsets', 'Videos of rain', 'Home movies'];
+const UA = { 'user-agent': 'KringCurator/1.0 (https://kring.kringapp.workers.dev; European social app) fetch-for-repost' };
+const FREE = /^(public domain|pd|cc0|cc by(-sa)? [0-9.]+( [a-z]{2,3})?|cc-by(-sa)?-[0-9.]+)$/i;
+const stripTags = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+async function getBytes(url, maxMb) {
+  const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(30000) });
+  if (!r.ok) return null;
+  if (Number(r.headers.get('content-length') || 0) > maxMb * 1048576) return null;
+  const b = new Uint8Array(await r.arrayBuffer());
+  return b.length > maxMb * 1048576 ? null : b;
+}
+async function curateSpin({ force = false } = {}) {
+  const ais = all('SELECT * FROM users WHERE is_ai = 1 AND (banned_until IS NULL OR banned_until < ?)', now());
+  if (!ais.length) return { ok: false, why: 'no AI accounts' };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const cat = CURATE_CATS[Math.floor(Math.random() * CURATE_CATS.length)];
+    const q = `${COMMONS}?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=50&gcmsort=timestamp&gcmdir=${Math.random() < 0.5 ? 'asc' : 'desc'}&gcmtitle=${encodeURIComponent('Category:' + cat)}&prop=videoinfo&viprop=url|size|mime|derivatives|extmetadata&viurlwidth=640`;
+    let pages = [];
+    try { pages = (await (await fetch(q, { headers: UA, signal: AbortSignal.timeout(15000) })).json())?.query?.pages || []; } catch { continue; }
+    pages.sort(() => Math.random() - 0.5);
+    for (const p of pages) {
+      const v = p.videoinfo?.[0]; if (!v) continue;
+      const lic = stripTags(v.extmetadata?.LicenseShortName?.value);
+      const dur = Number(v.duration) || 0;
+      if (!FREE.test(lic) || dur < 4 || dur > 60 || /^File:A-[A-Z]/.test(p.title)) continue; // skip science-paper clips
+      if (get('SELECT 1 x FROM curated WHERE source = ?', 'commons:' + p.title)) continue;
+      const der = v.derivatives || [];
+      const webm = der.find((d) => d.transcodekey === '480p.vp9.webm') || der.find((d) => d.transcodekey === '360p.vp9.webm') || der.find((d) => d.transcodekey === '240p.vp9.webm');
+      const mov = der.find((d) => d.transcodekey === '360p.mpeg4.mov');
+      if (!webm || !v.thumburl) continue;
+      run('INSERT OR IGNORE INTO curated (source, created_at) VALUES (?, ?)', 'commons:' + p.title, now());
+      const thumbB = await getBytes(v.thumburl, 2).catch(() => null); if (!thumbB) continue;
+      let thumbJ; try { thumbJ = cleanJpeg(thumbB.buffer); } catch { continue; }
+      const title = p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ');
+      const check = await guard.checkImages([thumbJ.bytes], title);
+      if (check.verdict !== 'ok') { team.log('guardian', 'curator skipped a video', title, check.note); continue; }
+      const vid = await getBytes(webm.src, 25).catch(() => null); if (!vid || videoExt(vid.buffer) !== 'webm') continue;
+      const alt = mov ? await getBytes(mov.src, 25).catch(() => null) : null;
+      const artist = stripTags(v.extmetadata?.Artist?.value).slice(0, 60) || 'unknown';
+      const credit = `${artist} · ${lic} · Wikimedia Commons`;
+      const who = ais[Math.floor(Math.random() * ais.length)];
+      let caption = null;
+      const cap = await team.llm(`You write the caption for a short video on the social app Kring, posted by ${who.display_name} (@${who.username}), an AI account. Write ONE short, fun, natural caption in ${who.lang === 'nl' ? 'Dutch' : 'English'} (max 120 characters) with 1–3 fitting hashtags. No quotes, no emoji spam, don't claim you filmed it. Answer ONLY JSON {"caption":"…"}`, `Video title: ${title}. Category: ${cat}.`, true, 15000).catch(() => null);
+      caption = String(cap?.caption || '').slice(0, 200) || `${title} #${cat.replace(/^Videos of |\s+/g, '').toLowerCase()}`;
+      const mediaName = await media.store(ENV, vid, 'webm');
+      const altName = alt && videoExt(alt.buffer) === 'mp4' ? await media.store(ENV, alt, 'mp4') : null;
+      const thumbName = await media.store(ENV, thumbJ.bytes, 'jpg');
+      const w = webm.width || thumbJ.width || 480, h = webm.height || thumbJ.height || 480;
+      const id = run(`INSERT INTO posts (user_id, kind, caption, media, media_alt, thumb, width, height, duration, is_video, audience, status, ai_generated, ai_detected, credit, created_at)
+        VALUES (?, 'reel', ?, ?, ?, ?, ?, ?, ?, 1, 'public', 'ready', 0, ?, ?, ?)`, who.id, caption, mediaName, altName, thumbName, w, h, dur, check.ai ?? null, credit, now()).lastInsertRowid;
+      run('UPDATE curated SET post_id = ? WHERE source = ?', Number(id), 'commons:' + p.title);
+      team.log('curator', 'AI account posted a spin', '@' + who.username, `${title} (${credit})`);
+      return { ok: true, postId: Number(id), title, credit, by: who.username };
+    }
+  }
+  return { ok: false, why: 'nothing suitable found this time' };
+}
+admin.post('/curate', ownerOnly, async (req, res) => res.json(await curateSpin({ force: true })));
+// ---------- AI Bot Hunter ----------
+// Scores accounts on signs of being a bot. Clear bots are blocked straight away (they can appeal to a human);
+// accounts in doubt go to the queue in Kring HQ. Blocked bots that don't appeal within 30 days are deleted.
+const BOT_BAN = 'Automatically blocked by AI Bot Hunter: this account behaves like a bot. Are you a real person? Appeal and a human will look at it.';
+function botSignals(u) {
+  const sig = []; let score = 0; const add = (w, why) => { score += w; sig.push(why); };
+  const ageH = (now() - u.created_at) / 3600e3;
+  const follows = get('SELECT COUNT(*) n FROM follows WHERE follower_id = ?', u.id).n;
+  const fans = get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", u.id).n;
+  const posts = get('SELECT COUNT(*) n FROM posts WHERE user_id = ?', u.id).n;
+  const firstHourFollows = get('SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND created_at < ?', u.id, u.created_at + 3600e3).n;
+  const dupComments = get('SELECT MAX(c) m FROM (SELECT COUNT(*) c FROM comments WHERE user_id = ? AND created_at > ? GROUP BY lower(text))', u.id, now() - 7 * DAY)?.m || 0;
+  const linkComments = get("SELECT COUNT(*) n FROM comments WHERE user_id = ? AND created_at > ? AND (text LIKE '%http%' OR text LIKE '%www.%' OR text LIKE '%.com%')", u.id, now() - 7 * DAY).n;
+  const massDm = get('SELECT MAX(c) m FROM (SELECT COUNT(DISTINCT to_id) c FROM messages WHERE from_id = ? AND created_at > ? GROUP BY lower(text))', u.id, now() - 7 * DAY)?.m || 0;
+  const twins = get('SELECT COUNT(*) n FROM users WHERE id != ? AND is_ai = 0 AND ABS(created_at - ?) < 600000 AND substr(username, 1, 5) = substr(?, 1, 5)', u.id, u.created_at, u.username).n;
+  if (!u.avatar) add(0.1, 'no profile photo');
+  if (!u.bio) add(0.05, 'empty bio');
+  if (/\d{4,}$/.test(u.username) || /^[a-z]{2,4}\d{3,}[a-z]*$/.test(u.username) || /[bcdfghjklmnpqrstvwxz]{5,}/.test(u.username)) add(0.15, 'random-looking username');
+  if (firstHourFollows > 40) add(0.25, `${firstHourFollows} follows in its first hour`);
+  if (follows > 100 && follows > 20 * Math.max(1, fans)) add(0.2, `follows ${follows}, followed by ${fans}`);
+  if (posts === 0 && follows > 30 && ageH > 2) add(0.15, 'no posts but many follows');
+  if (dupComments >= 3) add(0.3, `same comment ${dupComments}× this week`);
+  if (linkComments >= 3) add(0.15, `${linkComments} comments with links`);
+  if (massDm >= 5) add(0.35, `same message to ${massDm} people`);
+  if (twins >= 3) add(0.2, `${twins} look-alike accounts made at the same time`);
+  return { score: Math.min(1, Math.round(score * 100) / 100), signals: sig };
+}
+async function huntBots({ all: everyone = false } = {}) {
+  const since = everyone ? 0 : now() - 2 * DAY;
+  const users = all(`SELECT * FROM users WHERE is_ai = 0 AND role = 'user' AND verified = 0 AND (banned_until IS NULL OR banned_until < ?) AND (last_seen > ? OR created_at > ?) LIMIT 2000`, now(), since, since);
+  let blocked = 0, queued = 0;
+  for (const u of users) {
+    const { score, signals } = botSignals(u);
+    run('UPDATE users SET bot_score = ? WHERE id = ?', score, u.id);
+    if (score < 0.45) continue;
+    let verdict = score >= 0.7 ? 'bot' : 'unsure';
+    if (verdict === 'bot') {
+      // Second opinion from the AI team before a block; offline AI = a human decides.
+      const r = await team.llm('You are AI Bot Hunter on the social app Kring. Decide whether an account is an automated bot/spam account or a real (maybe just new or shy) person. Be careful: blocking a real person is worse than missing a bot. Answer ONLY JSON {"bot":true|false,"confidence":0..1,"reason":"short English sentence"}',
+        `Username: @${u.username}\nDisplay name: ${u.display_name}\nBio: ${u.bio || '(empty)'}\nAccount age: ${Math.round((now() - u.created_at) / 3600e3)} hours\nSignals: ${signals.join('; ')}\nRecent comments: ${all('SELECT text FROM comments WHERE user_id = ? ORDER BY id DESC LIMIT 5', u.id).map((c) => c.text.slice(0, 80)).join(' | ') || '(none)'}`, true, 15000).catch(() => null);
+      if (!(r && r.bot === true && Number(r.confidence) >= 0.8)) verdict = 'unsure';
+      else {
+        run('UPDATE users SET banned_until = ?, ban_reason = ? WHERE id = ?', PERMANENT, BOT_BAN, u.id);
+        run('DELETE FROM sessions WHERE user_id = ?', u.id);
+        team.log('bothunter', 'blocked a bot', '@' + u.username, `${Math.round(score * 100)}% – ${signals.join('; ')} – ${String(r.reason || '').slice(0, 120)}`);
+        blocked++; continue;
+      }
+    }
+    if (!get("SELECT 1 x FROM reports WHERE target_type = 'user' AND target_id = ? AND reason = 'spam' AND status = 'open'", u.id)) {
+      run(`INSERT INTO reports (target_type, target_id, author_id, source, reason, details, ai_score, status, created_at) VALUES ('user', ?, ?, 'ai', 'spam', ?, ?, 'open', ?)`,
+        u.id, u.id, 'AI Bot Hunter: might be a bot', `Bot score ${Math.round(score * 100)}%: ${signals.join('; ')} | Judge: needs a human – possible bot`, now());
+      queued++;
+    }
+  }
+  // Bots that didn't appeal within 30 days are removed for good.
+  for (const u of all("SELECT * FROM users WHERE ban_reason = ? AND banned_until = ? AND id NOT IN (SELECT user_id FROM appeals WHERE status = 'open') AND last_seen < ?", BOT_BAN, PERMANENT, now() - 30 * DAY)) {
+    team.log('bothunter', 'deleted blocked bot (no appeal in 30 days)', '@' + u.username, ''); deleteUser(u.id);
+  }
+  if (blocked || queued) team.log('bothunter', 'scan finished', '', `${blocked} blocked, ${queued} sent to the queue`);
+  return { checked: users.length, blocked, queued };
+}
+admin.post('/hunt-bots', ownerOnly, async (req, res) => res.json(await huntBots({ all: true })));
 // ---------- name scan ----------
 const NAME_LABEL = { name_owner: 'looks like the owner', name_staff: 'looks like Kring staff / official', name_verified: 'looks like a verified account', name_famous: 'looks like a famous person or brand', name_fake_badge: 'fake badge in name' };
 async function scanNames() {
@@ -2487,6 +2659,14 @@ async function maintenance() {
   if (hour >= 8) await team.dailyReport().catch(() => {});
   // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
   if (hour === 4 && now() - Number(meta.get('name_scan') || 0) > 20 * 3600e3) { meta.set('name_scan', now()); await scanNames().catch(() => {}); }
+  // Countdown stickers: tell everyone who asked for a reminder.
+  for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
+  await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
+  // AI accounts post a real spin about every 3 hours during the day (max 6 a day).
+  if (hour >= 9 && hour <= 22 && ENV.CURATOR !== 'off' && now() - Number(meta.get('curate_last') || 0) > 3 * 3600e3
+      && get('SELECT COUNT(*) n FROM curated WHERE post_id IS NOT NULL AND created_at > ?', now() - DAY).n < 6) {
+    meta.set('curate_last', now()); await curateSpin().catch((e) => team.log('curator', 'curator failed', '', String(e).slice(0, 120)));
+  }
   // Nightly back-up (around 3–4 in the morning, or when the last one is over a day old).
   const last = get('SELECT created_at FROM backups ORDER BY id DESC LIMIT 1')?.created_at || 0;
   if ((hour === 3 && now() - last > 20 * 3600e3) || now() - last > 26 * 3600e3) await makeBackup().catch((e) => team.log('analyst', 'back-up failed', '', String(e).slice(0, 120)));

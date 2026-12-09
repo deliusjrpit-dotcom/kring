@@ -114,6 +114,10 @@ function av(u, size = 32) {
   const st = `width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;background:hsl(${hue(u.username)} 60% 52%)`;
   return u.avatar ? `<span class="av" style="${st}"><img src="${esc(u.avatar)}" alt="" loading="lazy"></span>` : `<span class="av" style="${st}">${esc((u.displayName || u.username || '?')[0].toUpperCase())}</span>`;
 }
+// Free-to-use videos come as WebM (VP9) plus an MPEG-4 copy for browsers that can't play WebM (older iPhones).
+const CAN_WEBM = (() => { try { return document.createElement('video').canPlayType('video/webm; codecs="vp9"') !== ''; } catch { return true; } })();
+const vsrc = (p) => (p.mediaAlt && !CAN_WEBM ? p.mediaAlt : p.media);
+const creditLine = (p) => (p.credit ? `<small class="credit">🎥 ${esc(p.credit)}</small>` : '');
 function nameTag(u, { display = false } = {}) {
   if (!u) return '';
   return `<span class="name"><b>${esc(display ? u.displayName : u.username)}</b>${u.verified ? `<svg aria-label="${t('verified')}"><use href="#i-badge"/></svg>` : ''}${u.plus ? '<span class="plus-tag">K+</span>' : ''}${u.ai ? `<span class="ai-tag" title="${t('ai_account')}">AI</span>` : ''}${u.label ? `<span class="acc-tag ${u.label}" title="${t('label_' + u.label + '_long')}">${t('label_' + u.label)}</span>` : ''}</span>`;
@@ -311,7 +315,7 @@ function postCard(p) {
     </div>`}
     <div class="post-t">
       ${p.likes ? `<div class="likes" data-likes="${p.id}">${t(p.likes === 1 ? 'likes_one' : 'likes_n', { n: nf(p.likes) })}</div>` : `<div class="likes" data-likes="${p.id}" hidden></div>`}
-      ${p.caption ? `<div class="cap"><a href="#/u/${esc(u.username)}"><b>${esc(u.username)}</b></a> ${richText(p.caption)}</div>` : ''}
+      ${p.caption ? `<div class="cap"><a href="#/u/${esc(u.username)}"><b>${esc(u.username)}</b></a> ${richText(p.caption)}</div>` : ''}${creditLine(p)}
       ${p.tags?.length ? `<div class="tagline">${ic('i-at')} ${t('with_people')} ${p.tags.map((x) => `<a href="#/u/${esc(x.username)}">${esc(x.username)}</a>`).join(', ')}</div>` : ''}
       ${p.comments ? `<button class="more-link" data-a="comments" data-id="${p.id}">${t(p.comments === 1 ? 'view_comment' : 'view_comments', { n: nf(p.comments) })}</button>` : ''}
       <div class="time">${esc(ago(p.createdAt))}${p.status !== 'ready' ? ' · ' + esc(t('status_' + p.status)) : ''}</div>
@@ -325,7 +329,7 @@ function mediaBlock(p, { reelBtn = true } = {}) {
   const ratio = p.width && p.height ? Math.max(0.8, Math.min(1.91, p.width / p.height)) : 1;
   if (p.isVideo) {
     return `<div class="media" data-a="media" data-id="${p.id}" style="aspect-ratio:${Math.max(0.8, ratio)}">
-      <video data-feed src="${esc(p.media)}" poster="${esc(p.thumb || '')}" muted playsinline loop preload="none" style="height:100%;aspect-ratio:auto"></video>
+      <video data-feed src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" muted playsinline loop preload="none" style="height:100%;aspect-ratio:auto"></video>
       ${reelBtn ? `<button class="badge" data-a="open-reel" data-id="${p.id}" aria-label="${t('open_reels')}">${ic('i-reels')}</button>` : ''}
       <span class="snd">${ic(S.muted ? 'i-mute' : 'i-sound')}</span>${ic('i-heart-f', 'pop')}</div>`;
   }
@@ -597,9 +601,20 @@ function stickerInner(s, post) {
       const total = (s.counts || []).reduce((a, b) => a + b, 0), voted = s.mine !== null && s.mine !== undefined;
       return `<b class="q">${esc(s.q)}</b>${s.options.map((o, i) => `<button class="opt ${s.mine === i ? 'mine' : ''}" data-vote="${i}" ${post ? '' : 'disabled'}>${voted || !post ? `<i style="width:${total ? Math.round(((s.counts?.[i] || 0) / total) * 100) : 0}%"></i>` : ''}<span>${esc(o)}</span>${voted ? `<em>${total ? Math.round((s.counts[i] / total) * 100) : 0}%</em>` : ''}</button>`).join('')}`;
     }
-    default: return `<span>${esc(s.text || '')}</span>`;
+    case 'ask': return `<b class="q">${esc(s.q)}</b>${post && post.mine ? `<span class="ask-in">${t('ask_answers', { n: s.answers || 0 })}</span>` : `<button class="ask-in" data-ask ${post ? '' : 'disabled'}>${t('ask_ph')}</button>`}`;
+    case 'slider': { const v = s.mine ?? 50, done = s.mine !== null && s.mine !== undefined;
+      return `<b class="q">${esc(s.q)}</b><div class="sl-wrap"><input type="range" min="0" max="100" value="${v}" data-slide ${post && !done && !post.mine ? '' : 'disabled'} style="--e:'${esc(s.emoji)}'"><span class="sl-emo" style="left:${v}%">${esc(s.emoji)}</span>${done || (post && post.mine) ? `<i class="sl-avg" style="left:${s.avg ?? 50}%" title="${t('slider_avg')}"></i>` : ''}</div>${done || (post && post.mine) ? `<small>${t('slider_result', { n: s.votes || 0, a: s.avg ?? '–' })}</small>` : ''}`; }
+    case 'countdown': return `<b class="q">${esc(s.q)}</b><span class="cd" data-cd="${s.at}">${cdText(s.at)}</span>${post && !post.mine ? `<button class="cd-btn ${s.reminded ? 'on' : ''}" data-remind>${s.reminded ? '✓ ' + t('cd_reminded') : '🔔 ' + t('cd_remind')}</button>` : ''}`;
+    case 'draw': return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none">${(s.paths || []).map((pth) => `<polyline points="${pth.pts.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="${esc(pth.c)}" stroke-width="${pth.w}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
+    default: return `<span${s.color ? ` style="color:${esc(s.color)}"` : ''}>${esc(s.text || '')}</span>`;
   }
 }
+function cdText(at) {
+  const ms = at - Date.now(); if (ms <= 0) return t('cd_done');
+  const d = Math.floor(ms / 864e5), h = Math.floor((ms % 864e5) / 36e5), m = Math.floor((ms % 36e5) / 6e4), sec = Math.floor((ms % 6e4) / 1e3);
+  return d ? `${d}${t('cd_d')} ${h}${t('cd_h')} ${m}m` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+setInterval(() => { for (const el of document.querySelectorAll('[data-cd]')) el.textContent = cdText(Number(el.dataset.cd)); }, 1000);
 function stickerHTML(s, i, { post = null, edit = false } = {}) {
   const tag = s.type === 'mention' && !edit ? 'a' : 'div';
   const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'hashtag' && !edit ? '' : '';
@@ -660,7 +675,7 @@ function showMoment() {
     <div class="mv-head">${av(g.user, 34)}<a href="#/u/${esc(g.user.username)}" style="color:#fff">${nameTag(g.user)}</a><span style="opacity:.75;font-size:13px">${esc(ago(p.createdAt))}</span><span class="grow"></span>
       ${g.user.id === S.me.id ? `<button class="ib" data-mv="del" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-mv="report" aria-label="${t('report')}">${ic('i-dots')}</button>`}
       <button class="ib" data-mv="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
-    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(p.media)}" playsinline autoplay ${S.muted || (!!p.music?.url && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
+    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(vsrc(p))}" playsinline autoplay ${S.muted || (!!p.music?.url && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
       ${(p.stickers || []).map((st, i) => stickerHTML(st, i, { post: p })).join('')}</div></div>
     ${p.tags?.length ? `<div class="mv-tags">${p.tags.map((u) => `<a href="#/u/${esc(u.username)}">${av(u, 22)}${esc(u.username)}</a>`).join('')}</div>` : ''}
     ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}
@@ -675,6 +690,13 @@ function showMoment() {
   const start = (ms) => { requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); mv.timer = setTimeout(() => stepMoment(1), ms); };
   const vid = v.querySelector('video');
   if (vid) vid.onloadedmetadata = () => start(Math.min(60000, (vid.duration || 5) * 1000)); else start(5500);
+  v.oninput = (e) => { const r = e.target.closest('[data-slide]'); if (r) { clearTimeout(mv.timer); const em = r.parentElement.querySelector('.sl-emo'); if (em) em.style.left = r.value + '%'; } };
+  v.onchange = async (e) => {
+    const r = e.target.closest('[data-slide]'); if (!r) return;
+    const el = r.closest('.stk'), idx = Number(el.dataset.stk);
+    try { const out = await api(`/api/posts/${p.id}/slide`, { method: 'POST', body: { value: Number(r.value) } }); p.stickers[idx] = out.slider; el.innerHTML = stickerInner(out.slider, p); } catch (err) { toast(errText(err)); }
+    mv.timer = setTimeout(() => stepMoment(1), 3000);
+  };
   v.onclick = async (e) => {
     const k = e.target.closest('[data-mv]')?.dataset.mv;
     if (k === 'close') closeViewer();
@@ -686,8 +708,22 @@ function showMoment() {
       try { const r = await api(`/api/posts/${p.id}/vote`, { method: 'POST', body: { option: Number(btn.dataset.vote) } }); const idx = Number(el.dataset.stk); p.stickers[idx] = r.poll; el.innerHTML = stickerInner(r.poll, p); } catch (err) { toast(errText(err)); }
       mv.timer = setTimeout(() => stepMoment(1), 4000);
     }
+    else if (e.target.closest('[data-ask]')) {
+      e.stopPropagation(); clearTimeout(mv.timer);
+      const b2 = openSheet(`<h3>${esc((p.stickers || []).find((x) => x.type === 'ask')?.q || '')}</h3><div class="body"><textarea class="input" id="ansv" maxlength="200" placeholder="${t('ask_ph')}"></textarea><div style="height:8px"></div><button class="btn primary block" id="anss">${t('send')}</button><p class="hint">${t('ask_private')}</p></div>`);
+      b2.querySelector('#ansv').focus();
+      b2.querySelector('#anss').onclick = async () => { try { await api(`/api/posts/${p.id}/answer`, { method: 'POST', body: { text: b2.querySelector('#ansv').value } }); closeSheet(); toast(t('ask_sent')); } catch (err) { toast(errText(err)); } mv.timer = setTimeout(() => stepMoment(1), 2500); };
+    }
+    else if (e.target.closest('[data-remind]')) {
+      e.stopPropagation(); clearTimeout(mv.timer);
+      const el = e.target.closest('.stk'), idx = Number(el.dataset.stk);
+      try { const r = await api(`/api/posts/${p.id}/remind`, { method: 'POST' }); p.stickers[idx] = { ...p.stickers[idx], reminded: r.reminded }; el.innerHTML = stickerInner(p.stickers[idx], p); toast(r.reminded ? t('cd_reminded') : t('done')); } catch (err) { toast(errText(err)); }
+      mv.timer = setTimeout(() => stepMoment(1), 3000);
+    }
+    else if (e.target.closest('[data-slide]')) { e.stopPropagation(); clearTimeout(mv.timer); }
     else if (e.target.closest('a.stk')) { closeViewer(); }
-    else if (k === 'viewers') { clearTimeout(mv.timer); try { const { viewers } = await api(`/api/posts/${p.id}/viewers`); openSheet(`<h3>${t('viewers')} (${viewers.length})</h3><div class="list">${viewers.map((u) => `<a class="li" href="#/u/${esc(u.username)}" data-a="user" data-u="${esc(u.username)}">${av(u, 36)}<div class="t">${nameTag(u)}<small>${esc(ago(u.at))}${u.screenshot ? ' · 📸 ' + t('took_screenshot') : ''}</small></div></a>`).join('') || `<p class="muted pad">${t('no_viewers')}</p>`}</div>`, { onClose: () => showMoment() }); } catch {} }
+    else if (k === 'viewers') { clearTimeout(mv.timer); try { const { viewers } = await api(`/api/posts/${p.id}/viewers`); const hasAsk = (p.stickers || []).some((x) => x.type === 'ask'); const answers = hasAsk ? (await api(`/api/posts/${p.id}/answers`).catch(() => ({ answers: [] }))).answers : [];
+      openSheet(`${hasAsk ? `<h3>${t('ask_answers', { n: answers.length })}</h3><div class="list">${answers.map((a) => `<a class="li" href="#/u/${esc(a.user.username)}">${av(a.user, 36)}<div class="t">${nameTag(a.user)}<small style="white-space:normal">${esc(a.text)}</small></div></a>`).join('') || `<p class="muted pad">${t('ask_none')}</p>`}</div>` : ''}<h3>${t('viewers')} (${viewers.length})</h3><div class="list">${viewers.map((u) => `<a class="li" href="#/u/${esc(u.username)}" data-a="user" data-u="${esc(u.username)}">${av(u, 36)}<div class="t">${nameTag(u)}<small>${esc(ago(u.at))}${u.screenshot ? ' · 📸 ' + t('took_screenshot') : ''}</small></div></a>`).join('') || `<p class="muted pad">${t('no_viewers')}</p>`}</div>`, { onClose: () => showMoment() }); } catch {} }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
@@ -785,12 +821,12 @@ function reelHTML(p) {
   const u = p.user;
   const snd = p.music?.url;
   return `<section class="reel" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''}>
-    <video src="${esc(p.media)}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
+    <video src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
     ${snd ? `<audio data-snd src="${esc(p.music.url)}" loop preload="none"></audio>` : ''}
     <div class="tap-hint">${ic('i-play')}</div>${ic('i-heart-f', 'pop')}<div class="shade"></div>
     <div class="reel-info">
       <div class="row"><a href="#/u/${esc(u.username)}">${av(u, 34)}</a><a href="#/u/${esc(u.username)}" style="color:#fff">${nameTag(u)}</a>${u.id !== S.me.id && p.follow !== 'accepted' ? followBtn(u.id, p.follow, 'btn').replace('blue', '') : ''}</div>
-      ${p.caption ? `<div class="cap">${richText(p.caption)}</div>` : ''}
+      ${p.caption ? `<div class="cap">${richText(p.caption)}</div>` : ''}${creditLine(p)}
       ${p.country ? `<div class="small">${flag(p.country, 16)} ${esc(countryName(p.country))}</div>` : ''}
       ${p.music ? musicChip(p.music, 'on-dark') : ''}
     </div>
@@ -885,9 +921,10 @@ route(/^\/create$/, async () => {
     draft.stickers = draft.stickers || []; draft.tags = draft.tags || [];
     const ar = draft.isVideo ? (draft.meta ? draft.meta.width + '/' + draft.meta.height : '9/16') : draft.dims ? draft.dims : '1/1';
     $('#cv').innerHTML = `<div class="seg kind-seg" style="margin:12px 16px 0">${['post', 'moment'].map((k) => `<button data-kind="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
-      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar}">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img src="${url}" alt="">`}
+      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar}">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img style="filter:${FILTERS[draft.filter || 'none']}" src="${url}" alt="">`}
         ${draft.stickers.map((st, i) => stickerHTML(st, i, { edit: true })).join('')}</div>
-        ${draft.kind === 'moment' ? `<div class="stk-tools"><button class="stk-add" id="txtadd">Aa</button><button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button></div>` : ''}</div>
+        ${draft.kind === 'moment' ? `<div class="stk-tools"><button class="stk-add" id="txtadd">Aa</button><button class="stk-add" id="drawbtn" aria-label="${t('draw')}">✎</button><button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button></div>` : ''}
+        ${!draft.isVideo && CAN_FILTER ? `<div class="flt-strip">${Object.entries(FILTERS).map(([k, f]) => `<button data-flt="${k}" class="${(draft.filter || 'none') === k ? 'on' : ''}"><img src="${url}" alt="" style="filter:${f}"><span>${t('flt_' + k)}</span></button>`).join('')}</div>` : ''}</div>
       <div class="pad" style="padding-top:4px"><textarea class="input" id="cap" maxlength="2200" placeholder="${t(draft.kind === 'moment' ? 'cap_moment' : 'cap_placeholder')}">${esc(draft.caption || '')}</textarea>
       <div class="small muted" style="text-align:end" id="capn">0/2200</div></div>
       ${draft.kind === 'post' ? optRow('aud', draft.audience === 'public' ? 'i-globe' : draft.audience === 'followers' ? 'i-users' : draft.audience === 'album' ? 'i-album' : 'i-ring', t('audience'), esc(audLabel)) : ''}
@@ -906,8 +943,13 @@ route(/^\/create$/, async () => {
     if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; }; im.src = url; }
     $('#vonce')?.addEventListener('change', (e) => { draft.viewOnce = e.target.checked; });
     $('#duosel')?.addEventListener('change', (e) => { draft.duoId = Number(e.target.value) || null; });
-    $('#txtadd')?.addEventListener('click', () => { const s2 = openSheet(`<h3>${t('stk_text')}</h3><div class="body"><textarea class="input big-text" id="tt" maxlength="80" placeholder="${t('stk_text_ph')}"></textarea><button class="btn primary block" id="tok" style="margin-top:8px">${t('add')}</button></div>`); $('#tt').focus(); s2.querySelector('#tok').onclick = () => { const v = $('#tt').value.trim(); closeSheet(); if (v) { draft.stickers.push({ type: 'text', text: v, x: 0.5, y: 0.35, scale: 1.3, rot: 0, style: 3 }); stepDetails(); } }; });
-    $('#stkadd')?.addEventListener('click', () => stickerTray((st) => { draft.stickers.push({ x: 0.5, y: 0.45, scale: 1, rot: 0, style: 0, ...st }); stepDetails(); }));
+    $('#txtadd')?.addEventListener('click', () => { let col = '#ffffff';
+      const s2 = openSheet(`<h3>${t('stk_text')}</h3><div class="body"><textarea class="input big-text" id="tt" maxlength="80" placeholder="${t('stk_text_ph')}"></textarea><div class="colors" id="tcol">${STK_COLORS.map((c, i) => `<button type="button" data-col="${c}" class="${i ? '' : 'on'}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div><button class="btn primary block" id="tok" style="margin-top:8px">${t('add')}</button></div>`);
+      $('#tt').focus(); s2.querySelector('#tcol').onclick = (e) => { const b = e.target.closest('[data-col]'); if (!b) return; col = b.dataset.col; $('#tt').style.color = col; s2.querySelectorAll('[data-col]').forEach((x) => x.classList.toggle('on', x === b)); };
+      s2.querySelector('#tok').onclick = () => { const v = $('#tt').value.trim(); closeSheet(); if (v) { draft.stickers.push({ type: 'text', text: v, color: col, x: 0.5, y: 0.35, scale: 1.3, rot: 0, style: 3 }); stepDetails(); } }; });
+    $('#drawbtn')?.addEventListener('click', () => drawMode($('#frame'), draft, () => stepDetails()));
+    $$('[data-flt]').forEach((b) => (b.onclick = () => { draft.filter = b.dataset.flt; stepDetails(); }));
+    $('#stkadd')?.addEventListener('click', () => stickerTray((st) => { const busy = draft.stickers.filter((x) => ['poll', 'ask', 'slider', 'countdown'].includes(x.type)).length; draft.stickers.push({ x: 0.5, y: 0.45, scale: 1, rot: 0, style: 0, ...st }); if (['poll', 'ask', 'slider', 'countdown'].includes(st.type)) draft.stickers.at(-1).y = [0.62, 0.4, 0.8, 0.25][busy % 4]; stepDetails(); }));
     bindStickerEditor($('#frame'), draft.stickers, () => stepDetails());
     $('#aigen').onchange = (e) => { draft.aiGenerated = e.target.checked; };
     $$('[data-o]').forEach((b) => (b.onclick = () => ({ tags: () => tagSheet(draft.tags, (list) => { draft.tags = list; stepDetails(); }), aud: audienceSheet, country: () => countrySheet((c) => { draft.country = c; stepDetails(); }, !!draft.country), capsule: capsuleSheet,
@@ -948,6 +990,7 @@ route(/^\/create$/, async () => {
     if (draft.circleId) fd.append('circleId', draft.circleId); if (draft.albumId) fd.append('albumId', draft.albumId);
     if (draft.country) fd.append('country', draft.country); if (draft.unlockAt && draft.kind === 'post') fd.append('unlockAt', draft.unlockAt);
     if (draft.music) fd.append('music', JSON.stringify(draft.music)); if (draft.keepOriginal) fd.append('keepOriginal', '1'); if (draft.aiGenerated) fd.append('aiGenerated', '1');
+    if (!draft.isVideo && draft.filter && draft.filter !== 'none') { try { draft.blob = await bakeFilter(draft.blob, FILTERS[draft.filter]); draft.filter = 'none'; } catch {} }
     fd.append('file', draft.blob || draft.file, draft.isVideo ? draft.file.name : 'photo.jpg');
     if (draft.isVideo && draft.meta) {
       fd.append('duration', draft.meta.duration); fd.append('width', draft.meta.width); fd.append('height', draft.meta.height);
@@ -962,11 +1005,48 @@ route(/^\/create$/, async () => {
   };
   stepPick();
 });
+// ---------- story tools: colours, filters, drawing ----------
+const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
+// Kring's own looks, named after European places and moods.
+const FILTERS = { none: 'none', noord: 'saturate(.8) contrast(1.05) brightness(1.05) hue-rotate(-8deg)', zomer: 'saturate(1.35) contrast(1.05) sepia(.12) brightness(1.05)', gracht: 'contrast(1.1) saturate(1.1) hue-rotate(8deg)', retro: 'sepia(.4) contrast(.95) saturate(1.2) brightness(1.03)', mist: 'contrast(.85) brightness(1.12) saturate(.75)', nacht: 'contrast(1.2) brightness(.9) saturate(1.1) hue-rotate(-15deg)', zw: 'grayscale(1) contrast(1.15)' };
+const CAN_FILTER = (() => { try { return typeof document.createElement('canvas').getContext('2d').filter === 'string'; } catch { return false; } })();
+async function bakeFilter(blob, filter) {
+  const bmp = await createImageBitmap(blob); const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+  const x = c.getContext('2d'); x.filter = filter; x.drawImage(bmp, 0, 0);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('bake'))), 'image/jpeg', 0.9));
+}
+// Draw on a story with your finger: strokes are saved as lines (not pixels), so they stay sharp.
+function drawMode(frame, draft, done) {
+  if (!frame) return;
+  const existing = draft.stickers.find((x) => x.type === 'draw');
+  const paths = existing ? existing.paths.map((p) => ({ ...p, pts: [...p.pts] })) : [];
+  let color = '#ffffff', width = 10, cur = null;
+  const layer = document.createElement('div'); layer.className = 'draw-layer';
+  layer.innerHTML = `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg><div class="draw-bar"><div class="colors">${STK_COLORS.map((c) => `<button type="button" data-dc="${c}" class="${c === color ? 'on' : ''}" style="background:${c}"></button>`).join('')}</div>
+    <input type="range" min="3" max="30" value="${width}" id="dw" aria-label="${t('draw_size')}"><button class="btn sm" id="dundo">${t('cover_undo')}</button><button class="btn sm primary" id="ddone">${t('done')}</button></div>`;
+  frame.appendChild(layer);
+  const svg = layer.querySelector('svg');
+  const paint = () => { svg.innerHTML = paths.concat(cur ? [cur] : []).map((p) => `<polyline points="${p.pts.map((q) => q.join(',')).join(' ')}" fill="none" stroke="${p.c}" stroke-width="${p.w}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join(''); };
+  const pt = (e) => { const r = svg.getBoundingClientRect(); return [Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * 1000), Math.round(Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * 1000)]; };
+  svg.addEventListener('pointerdown', (e) => { e.preventDefault(); svg.setPointerCapture(e.pointerId); cur = { c: color, w: width, pts: [pt(e)] }; });
+  svg.addEventListener('pointermove', (e) => { if (!cur || cur.pts.length >= 300) return; const q = pt(e), last = cur.pts[cur.pts.length - 1]; if (Math.abs(q[0] - last[0]) + Math.abs(q[1] - last[1]) > 4) { cur.pts.push(q); paint(); } });
+  svg.addEventListener('pointerup', () => { if (cur && cur.pts.length >= 2 && paths.length < 30) paths.push(cur); cur = null; paint(); });
+  layer.querySelector('.colors').onclick = (e) => { const b = e.target.closest('[data-dc]'); if (!b) return; color = b.dataset.dc; layer.querySelectorAll('[data-dc]').forEach((x) => x.classList.toggle('on', x === b)); };
+  layer.querySelector('#dw').oninput = (e) => { width = Number(e.target.value); };
+  layer.querySelector('#dundo').onclick = () => { paths.pop(); paint(); };
+  layer.querySelector('#ddone').onclick = () => {
+    draft.stickers = draft.stickers.filter((x) => x.type !== 'draw');
+    if (paths.length) draft.stickers.unshift({ type: 'draw', paths, x: 0.5, y: 0.5, scale: 1, rot: 0, style: 0 });
+    layer.remove(); done();
+  };
+  paint();
+}
 // Drag stickers around; tap to change the style; × to remove.
 function bindStickerEditor(frame, list, rerender) {
   if (!frame) return;
   frame.querySelectorAll('[data-stk]').forEach((el) => {
     const i = Number(el.dataset.stk); let start = null, moved = false;
+    if (list[i]?.type === 'draw') return; // drawings cover the whole photo and stay put
     el.addEventListener('pointerdown', (e) => { if (e.target.closest('[data-stkx]')) return; e.preventDefault(); el.setPointerCapture(e.pointerId); start = { x: e.clientX, y: e.clientY, sx: list[i].x, sy: list[i].y }; moved = false; });
     el.addEventListener('pointermove', (e) => {
       if (!start) return; const r = frame.getBoundingClientRect();
@@ -988,7 +1068,7 @@ function bindStickerEditor(frame, list, rerender) {
 const getPosition = () => new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('no_geo')); navigator.geolocation.getCurrentPosition((p) => res(p.coords), rej, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }); });
 function stickerTray(onAdd) {
   const b = openSheet(`<h3>${t('stickers')}</h3><div class="body"><div class="stk-tray">
-    ${[['location', 'i-pin'], ['weather', 'i-sun'], ['time', 'i-clock'], ['mention', 'i-at'], ['hashtag', 'i-hash'], ['poll', 'i-poll'], ['text', 'i-text']].map(([k, i]) => `<button data-st="${k}">${ic(i)}<span>${t('stk_' + k)}</span></button>`).join('')}</div>
+    ${[['location', 'i-pin'], ['weather', 'i-sun'], ['time', 'i-clock'], ['mention', 'i-at'], ['hashtag', 'i-hash'], ['poll', 'i-poll'], ['ask', 'i-send'], ['slider', 'i-heart'], ['countdown', 'i-clock'], ['text', 'i-text']].map(([k, i]) => `<button data-st="${k}">${ic(i)}<span>${t('stk_' + k)}</span></button>`).join('')}</div>
     <div class="emoji-row">${['😍', '🔥', '😂', '🥳', '❤️', '✨', '🌍', '🇪🇺', '📍', '🎉', '😎', '🙌'].map((e) => `<button data-emo="${e}">${e}</button>`).join('')}</div></div>`);
   const ask = (title, fields, cb) => {
     const s2 = openSheet(`<h3>${title}</h3><div class="body">${fields.map((f, i) => `<input class="input" id="sf${i}" maxlength="${f.max || 60}" placeholder="${esc(f.ph)}" style="margin-bottom:8px">`).join('')}<button class="btn primary block" id="sfok">${t('add')}</button></div>`);
@@ -1002,6 +1082,15 @@ function stickerTray(onAdd) {
     if (k === 'text') return ask(t('stk_text'), [{ ph: t('stk_text_ph'), max: 80 }], ([v]) => v && onAdd({ type: 'text', text: v }));
     if (k === 'hashtag') return ask(t('stk_hashtag'), [{ ph: '#zomer', max: 40 }], ([v]) => v && onAdd({ type: 'hashtag', text: v.replace(/^#+/, '') }));
     if (k === 'poll') return ask(t('stk_poll'), [{ ph: t('poll_q'), max: 80 }, { ph: t('poll_yes'), max: 30 }, { ph: t('poll_no'), max: 30 }], ([q, a, c]) => q && onAdd({ type: 'poll', q, options: [a || t('poll_yes'), c || t('poll_no')], x: 0.5, y: 0.6 }));
+    if (k === 'ask') return ask(t('stk_ask'), [{ ph: t('ask_default'), max: 80 }], ([q]) => onAdd({ type: 'ask', q: q || t('ask_default'), x: 0.5, y: 0.6 }));
+    if (k === 'slider') return ask(t('stk_slider'), [{ ph: t('slider_q'), max: 60 }, { ph: '😍', max: 4 }], ([q, em]) => q && onAdd({ type: 'slider', q, emoji: em || '😍', x: 0.5, y: 0.62 }));
+    if (k === 'countdown') {
+      const min = new Date(Date.now() + 36e5); const local = new Date(min.getTime() - min.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+      const s2 = openSheet(`<h3>${t('stk_countdown')}</h3><div class="body"><input class="input" id="cdq" maxlength="50" placeholder="${t('cd_title_ph')}" style="margin-bottom:8px"><input class="input" type="datetime-local" id="cdt" min="${local}" value="${local}"><div style="height:8px"></div><button class="btn primary block" id="cdok">${t('add')}</button></div>`);
+      s2.querySelector('#cdq').focus();
+      s2.querySelector('#cdok').onclick = () => { const q = $('#cdq').value.trim(), at = new Date($('#cdt').value).getTime(); if (!q || !(at > Date.now())) return toast(t('cd_invalid')); closeSheet(); onAdd({ type: 'countdown', q, at, x: 0.5, y: 0.62 }); };
+      return;
+    }
     if (k === 'mention') return tagSheet([], (list) => { closeSheet(); if (list[0]) onAdd({ type: 'mention', text: list[0] }); }, { single: true });
     if (k === 'location' || k === 'weather') return placeSheet(k, onAdd);
   };
@@ -1305,6 +1394,8 @@ route(/^\/notifications$/, async () => {
       case 'duo_post': return t('n_duo_post', { u: who, name: esc(n.text || '') });
       case 'new_login': return t('n_new_login', { d: esc(n.text || '') });
       case 'invite_joined': return t('n_invite_joined', { u: who });
+      case 'story_answer': return t('n_story_answer', { u: who, text: esc(n.text || '') });
+      case 'countdown': return t('n_countdown', { text: esc(n.text || '') });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
       case 'mention_comment': return t('n_mention_comment', { u: who, text: esc(n.text || '') });
       case 'failed': return t('n_failed');
@@ -1856,15 +1947,20 @@ async function hqOverview(box) {
     ['i-check', 'Verify', t('agent_verify'), l.online && l.modelReady, llmTxt],
     ['i-bot', 'Helper', t('agent_helper'), l.online && l.modelReady, llmTxt],
     ['i-star', 'Analyst', t('agent_analyst'), true, l.online && l.modelReady ? llmTxt : t('ai_rules')],
+    ['i-users', 'Bot Hunter', t('agent_bothunter'), true, l.online && l.modelReady ? llmTxt : t('ai_rules')],
+    ['i-reels', 'Curator', t('agent_curator'), l.online && l.modelReady, llmTxt],
   ];
   box.innerHTML = `
     ${s.appeals || s.reports || s.verify ? `<div class="banner">${ic('i-hq')}<span>${t('hq_attention', { r: s.reports, a: s.appeals, v: s.verify })}</span></div>` : ''}
     <div class="kpis">${[['users', s.users], ['new_24h', s.newUsers], ['active_24h', s.active], ['posts', s.posts], ['open_reports', s.reports], ['open_appeals', s.appeals], ['banned', s.banned], ['ai_actions', s.aiActions], ...(d.role === 'owner' ? [['ad_views', s.adImpressions], ['ad_clicks', s.adClicks]] : [])].map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('kpi_' + k)}</span></div>`).join('')}</div>
     <div class="sect">${t('ai_team')}</div>
     <div class="team">${agents.map(([i, n, desc, on, st]) => `<div class="agent"><span class="ic">${ic(i)}</span><div><b>AI ${n}</b><small>${esc(desc)}</small><small style="margin-top:4px">${dot(on, !on)}${esc(st)}</small></div></div>`).join('')}</div>
+    ${d.role === 'owner' ? `<div class="row wrap" style="gap:8px;margin:0 16px 12px"><button class="btn sm" id="hb">${ic('i-users')} ${t('hunt_now')}</button><button class="btn sm" id="cu">${ic('i-reels')} ${t('curate_now')}</button></div>` : ''}
     <div class="card"><div class="row"><h4 class="grow">${t('daily_report')}${d.report ? ` · ${esc(d.report.day)}` : ''}</h4>${d.role === 'owner' ? `<button class="btn sm" id="rn">${t('refresh')}</button>` : ''}</div>
       <div class="daily">${d.report ? esc(d.report.summary) : t('no_report')}</div></div>`;
   $('#rn')?.addEventListener('click', async (e) => { e.target.disabled = true; e.target.textContent = '…'; await api('/api/admin/report-now', { method: 'POST' }); render(); });
+  $('#hb')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/admin/hunt-bots', { method: 'POST' }); toast(t('hunt_done', r)); } catch (err) { toast(errText(err)); } b.disabled = false; });
+  $('#cu')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; try { const r = await api('/api/admin/curate', { method: 'POST' }); toast(r.ok ? t('curate_done', { u: r.by, t: r.title }) : t('curate_none')); } catch (err) { toast(errText(err)); } render(); });
 }
 function hqMedia(p) { if (!p) return ''; const src = p.isVideo ? p.thumb : p.media; return src ? `<a href="${p.isVideo ? esc(p.media) : '#/p/' + p.id}" target="${p.isVideo ? '_blank' : ''}"><img class="media-sm" src="${esc(src)}" alt=""></a>` : ''; }
 document.addEventListener('click', async (e) => { if (!e.target.closest('#scann')) return; e.target.closest('#scann').disabled = true; try { const r = await api('/api/admin/scan-names', { method: 'POST' }); toast(t('scan_done', { n: r.found })); render(); } catch (err) { toast(errText(err)); } });
