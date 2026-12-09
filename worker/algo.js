@@ -13,6 +13,30 @@ const cache = new Map(); // userId -> { at, profile }
 
 const tagsOf = (caption) => [...new Set((String(caption || '').toLowerCase().match(/#[\p{L}\p{N}_]{2,40}/gu) || []).map((t) => t.slice(1)))];
 
+// Categories people can tick themselves. Each has words that are looked for in hashtags and captions (EN/NL/DE/FR/ES).
+export const CATEGORIES = {
+  music: ['music', 'muziek', 'musik', 'song', 'concert', 'festival', 'dj', 'rap', 'guitar', 'gitaar', 'piano'],
+  sport: ['sport', 'football', 'voetbal', 'fussball', 'soccer', 'gym', 'fitness', 'workout', 'running', 'hardlopen', 'basketball', 'tennis', 'cycling', 'fietsen'],
+  gaming: ['gaming', 'game', 'games', 'gamer', 'playstation', 'xbox', 'nintendo', 'minecraft', 'roblox', 'fortnite', 'esports'],
+  travel: ['travel', 'reizen', 'reisen', 'vacation', 'vakantie', 'urlaub', 'roadtrip', 'trip', 'backpacking', 'explore'],
+  food: ['food', 'eten', 'essen', 'cooking', 'koken', 'recipe', 'recept', 'pizza', 'pasta', 'dinner', 'baking', 'bakken'],
+  animals: ['animals', 'dieren', 'tiere', 'cat', 'cats', 'kat', 'dog', 'dogs', 'hond', 'puppy', 'kitten', 'horse', 'paard', 'pets'],
+  nature: ['nature', 'natuur', 'natur', 'forest', 'bos', 'mountains', 'bergen', 'sea', 'zee', 'beach', 'strand', 'sunset', 'snow', 'sneeuw', 'waterfall'],
+  fashion: ['fashion', 'mode', 'outfit', 'ootd', 'style', 'streetwear', 'sneakers'],
+  beauty: ['beauty', 'makeup', 'skincare', 'nails', 'hair', 'haar'],
+  art: ['art', 'kunst', 'drawing', 'tekenen', 'painting', 'design', 'illustration'],
+  photography: ['photography', 'fotografie', 'photo', 'foto', 'camera', 'analog', 'film'],
+  film: ['movie', 'movies', 'film', 'series', 'netflix', 'cinema', 'anime'],
+  tech: ['tech', 'technology', 'coding', 'programming', 'ai', 'computer', 'pc', 'setup', 'gadgets'],
+  cars: ['cars', 'car', 'auto', 'autos', 'motor', 'motorbike', 'f1', 'formula1', 'racing', 'trains', 'treinen'],
+  humor: ['funny', 'grappig', 'lustig', 'meme', 'memes', 'humor', 'lol', 'comedy'],
+  school: ['school', 'study', 'studeren', 'exam', 'examen', 'toets', 'student', 'learning', 'leren'],
+  dance: ['dance', 'dansen', 'tanzen', 'dancing', 'choreo'],
+  diy: ['diy', 'crafts', 'knutselen', 'woodworking', 'garden', 'tuin', 'interior', 'interieur'],
+  science: ['science', 'wetenschap', 'space', 'ruimte', 'history', 'geschiedenis', 'geography', 'aardrijkskunde', 'nature science'],
+  europe: ['europe', 'europa', 'eu', 'netherlands', 'nederland', 'germany', 'deutschland', 'france', 'spain', 'italy', 'balkan'],
+};
+const catWords = (keys) => new Set((keys || []).flatMap((k) => CATEGORIES[k] || []));
 function profile(userId) {
   const c = cache.get(userId);
   if (c && Date.now() - c.at < 5 * 60e3) return c.profile;
@@ -45,7 +69,8 @@ function profile(userId) {
   if (me?.country) countries.set(me.country, (countries.get(me.country) || 0) + 1);
   const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, v / max); return m; };
   const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags) };
-  const p = { raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
+  let picked = []; try { picked = JSON.parse(get('SELECT picked_interests FROM users WHERE id = ?', userId)?.picked_interests || '[]'); } catch {}
+  const p = { picked, pickedWords: catWords(picked), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
   cache.set(userId, { at: Date.now(), profile: p });
   return p;
 }
@@ -71,6 +96,8 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   let interest = 0;
   if (p.country) interest += (prof.countries.get(p.country) || 0) * 0.6;
   for (const t of tagsOf(p.caption)) interest = Math.max(interest, (prof.tags.get(t) || 0));
+  // Categories the person ticked themselves count as a strong interest.
+  if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, 0.85); }
   const seenPenalty = prof.seen.has(p.id) ? 0.35 : 1;
   const own = p.user_id === userId ? 0.6 : 1;
   const aiMade = p.ai_generated || p.ai_detected >= 0.8 ? (followingFeed ? 0.85 : 0.5) : 1; // AI-made content is boosted less

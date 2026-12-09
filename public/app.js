@@ -326,7 +326,8 @@ function mediaBlock(p, { reelBtn = true } = {}) {
   if (p.locked) return `<div class="locked">${ic('i-capsule')}<b>${t('capsule_locked')}</b><span>${t('capsule_opens', { date: dateStr(p.unlockAt, { day: 'numeric', month: 'long', year: 'numeric' }) })}</span><span class="chip" data-countdown="${p.unlockAt}" style="background:rgba(255,255,255,.2);color:#fff"></span></div>`;
   if (p.status === 'processing') return `<div class="locked" style="aspect-ratio:1">${ic('i-reels')}<b>${t('processing')}</b><span>${t('processing_text')}</span></div>`;
   if (p.status === 'failed') return `<div class="locked" style="aspect-ratio:1;background:var(--bg3);color:var(--ink)"><b>${t('status_failed')}</b></div>`;
-  const ratio = p.width && p.height ? Math.max(0.8, Math.min(1.91, p.width / p.height)) : 1;
+  // Photos are shown whole, also tall ones (up to 9:16) – nothing is cut off.
+  const ratio = p.width && p.height ? Math.max(p.isVideo ? 0.8 : 0.45, Math.min(1.91, p.width / p.height)) : 1;
   if (p.isVideo) {
     return `<div class="media" data-a="media" data-id="${p.id}" style="aspect-ratio:${Math.max(0.8, ratio)}">
       <video data-feed src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" muted playsinline loop preload="none" style="height:100%;aspect-ratio:auto"></video>
@@ -371,10 +372,24 @@ async function toggleSave(id, el) {
     toast(on ? t('saved_toast') : t('unsaved_toast'));
   } catch (e) { toast(errText(e)); }
 }
+// Share: send to friends in Kring, put it on your story, or share the link elsewhere.
 async function sharePost(id) {
-  const url = location.origin + '/#/p/' + id;
-  try { if (navigator.share) { await navigator.share({ title: 'Kring', url }); return; } } catch { return; }
-  try { await navigator.clipboard.writeText(url); toast(t('link_copied')); } catch { toast(url); }
+  const url = location.origin + '/#/p/' + id, picked = new Set();
+  const b = openSheet(`<h3>${t('share')}</h3><div class="body">
+    <input class="input" id="shq" placeholder="${t('search_people')}" autocapitalize="off" autocomplete="off">
+    <div class="share-grid" id="shg"><div class="spin"></div></div>
+    <div id="shsend" hidden><input class="input" id="sht" maxlength="500" placeholder="${t('share_msg_ph')}"><div style="height:8px"></div><button class="btn primary block" id="shgo">${t('send')}</button></div>
+    <div class="share-actions"><button id="shstory">${ic('i-plus')}<span>${t('add_to_story')}</span></button><button id="shcopy">${ic('i-at')}<span>${t('copy_link')}</span></button>${navigator.share ? `<button id="shmore">${ic('i-send')}<span>${t('share_elsewhere')}</span></button>` : ''}</div></div>`);
+  const load = async (q = '') => {
+    const { users } = await api('/api/share-targets?q=' + encodeURIComponent(q)).catch(() => ({ users: [] }));
+    b.querySelector('#shg').innerHTML = users.length ? users.map((u) => `<button class="share-u ${picked.has(u.id) ? 'on' : ''}" data-su="${u.id}">${av(u, 52)}<span>${esc(u.displayName || u.username)}</span></button>`).join('') : `<p class="small muted center">${t('share_nobody')}</p>`;
+  };
+  load(); let tm; b.querySelector('#shq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => load(e.target.value.trim()), 250); };
+  b.querySelector('#shg').onclick = (e) => { const u = e.target.closest('[data-su]'); if (!u) return; const k = Number(u.dataset.su); picked.has(k) ? picked.delete(k) : picked.add(k); u.classList.toggle('on'); b.querySelector('#shsend').hidden = !picked.size; };
+  b.querySelector('#shgo').onclick = async (e) => { e.target.disabled = true; try { const r = await api(`/api/posts/${id}/send`, { method: 'POST', body: { to: [...picked], text: b.querySelector('#sht').value } }); closeSheet(); toast(t('share_sent', { n: r.sent })); } catch (err) { toast(errText(err)); e.target.disabled = false; } };
+  b.querySelector('#shstory').onclick = async () => { try { await api(`/api/posts/${id}/to-story`, { method: 'POST' }); closeSheet(); toast(t('added_to_story')); } catch (err) { toast(errText(err)); } };
+  b.querySelector('#shcopy').onclick = async () => { try { await navigator.clipboard.writeText(url); toast(t('link_copied')); } catch { toast(url); } };
+  b.querySelector('#shmore')?.addEventListener('click', async () => { try { await navigator.share({ title: 'Kring', url }); } catch {} });
 }
 async function follow(uid, el) {
   const state = el.dataset.state;
@@ -499,7 +514,11 @@ async function openComments(id) {
 // ---------------------------------------------------------------- video autoplay in feeds
 // Music on photo posts starts by itself when the post is on screen (after your first tap anywhere, browsers allow sound).
 const feedAudio = new Audio(); feedAudio.loop = true;
-addEventListener('pointerdown', () => { if (S.muted === undefined || S.autoSound !== false) { S.soundUnlocked = true; } }, { once: true });
+addEventListener('pointerdown', () => {
+  if (S.muted === undefined || S.autoSound !== false) { S.soundUnlocked = true; }
+  // Browsers block sound until the first tap: start the music of the post that is already on screen.
+  setTimeout(() => { if (S.audioPost?.isConnected && feedAudio.paused && !S.muted && feedAudio.src) feedAudio.play().catch(() => {}); const sa = document.querySelector('.mv-music audio'); if (sa && sa.paused && !S.muted) sa.play().catch(() => {}); }, 50);
+}, { once: true });
 function autoplay(root) {
   const io = new IntersectionObserver((ents) => {
     for (const en of ents) {
@@ -534,7 +553,7 @@ route(/^\/$/, async () => {
       <a class="ib" href="#/messages" aria-label="${t('messages')}">${ic('i-send')}<span class="dot" data-badge="msg" hidden></span></a>
       <a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a></header>
     <div class="feed-tabs"><button data-ft="following" class="${S.query.get('feed') === 'foryou' ? '' : 'on'}">${t('following')}</button><button data-ft="foryou" class="${S.query.get('feed') === 'foryou' ? 'on' : ''}">${t('for_you')}</button></div>
-    ${appNudge()}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
+    ${appNudge()}${!S.me.pickedCount && Date.now() - (S.me.createdAt || 0) < 14 * 864e5 ? `<a class="nudge" href="#/settings/interests" style="text-decoration:none;color:inherit"><span style="font-size:28px">✨</span><div class="grow"><b>${t('pick_nudge')}</b><small>${t('pick_nudge_sub')}</small></div></a>` : ''}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
   const forYou = S.query.get('feed') === 'foryou';
   $$('[data-ft]').forEach((b) => (b.onclick = () => go(b.dataset.ft === 'foryou' ? '/?feed=foryou' : '/')));
   if (forYou) { $('#moments').remove(); $('#sugg').remove(); } else { loadMoments(); loadSuggestions(); }
@@ -601,6 +620,7 @@ function stickerInner(s, post) {
       const total = (s.counts || []).reduce((a, b) => a + b, 0), voted = s.mine !== null && s.mine !== undefined;
       return `<b class="q">${esc(s.q)}</b>${s.options.map((o, i) => `<button class="opt ${s.mine === i ? 'mine' : ''}" data-vote="${i}" ${post ? '' : 'disabled'}>${voted || !post ? `<i style="width:${total ? Math.round(((s.counts?.[i] || 0) / total) * 100) : 0}%"></i>` : ''}<span>${esc(o)}</span>${voted ? `<em>${total ? Math.round((s.counts[i] / total) * 100) : 0}%</em>` : ''}</button>`).join('')}`;
     }
+    case 'post': return `<span class="sp-card">${ic('i-image')} <b>@${esc(s.user || '')}</b><small>${t('view_post')} ›</small></span>`;
     case 'ask': return `<b class="q">${esc(s.q)}</b>${post && post.mine ? `<span class="ask-in">${t('ask_answers', { n: s.answers || 0 })}</span>` : `<button class="ask-in" data-ask ${post ? '' : 'disabled'}>${t('ask_ph')}</button>`}`;
     case 'slider': { const v = s.mine ?? 50, done = s.mine !== null && s.mine !== undefined;
       return `<b class="q">${esc(s.q)}</b><div class="sl-wrap"><input type="range" min="0" max="100" value="${v}" data-slide ${post && !done && !post.mine ? '' : 'disabled'} style="--e:'${esc(s.emoji)}'"><span class="sl-emo" style="left:${v}%">${esc(s.emoji)}</span>${done || (post && post.mine) ? `<i class="sl-avg" style="left:${s.avg ?? 50}%" title="${t('slider_avg')}"></i>` : ''}</div>${done || (post && post.mine) ? `<small>${t('slider_result', { n: s.votes || 0, a: s.avg ?? '–' })}</small>` : ''}`; }
@@ -616,8 +636,8 @@ function cdText(at) {
 }
 setInterval(() => { for (const el of document.querySelectorAll('[data-cd]')) el.textContent = cdText(Number(el.dataset.cd)); }, 1000);
 function stickerHTML(s, i, { post = null, edit = false } = {}) {
-  const tag = s.type === 'mention' && !edit ? 'a' : 'div';
-  const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'hashtag' && !edit ? '' : '';
+  const tag = (s.type === 'mention' || s.type === 'post') && !edit ? 'a' : 'div';
+  const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'post' && !edit ? ` href="#/p/${Number(s.pid)}"` : '';
   return `<${tag} class="stk stk-${s.type} st${s.style || 0}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
 }
 // Screenshot alerts: computers report the screenshot key; phones don't tell websites, so this only works there.
@@ -921,7 +941,7 @@ route(/^\/create$/, async () => {
     draft.stickers = draft.stickers || []; draft.tags = draft.tags || [];
     const ar = draft.isVideo ? (draft.meta ? draft.meta.width + '/' + draft.meta.height : '9/16') : draft.dims ? draft.dims : '1/1';
     $('#cv').innerHTML = `<div class="seg kind-seg" style="margin:12px 16px 0">${['post', 'moment'].map((k) => `<button data-kind="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
-      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar}">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img style="filter:${FILTERS[draft.filter || 'none']}" src="${url}" alt="">`}
+      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar};width:min(100%, calc(70vh * ${arNum(ar)}))">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img style="filter:${FILTERS[draft.filter || 'none']}" src="${url}" alt="">`}
         ${draft.stickers.map((st, i) => stickerHTML(st, i, { edit: true })).join('')}</div>
         ${draft.kind === 'moment' ? `<div class="stk-tools"><button class="stk-add" id="txtadd">Aa</button><button class="stk-add" id="drawbtn" aria-label="${t('draw')}">✎</button><button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button></div>` : ''}
         ${!draft.isVideo && CAN_FILTER ? `<div class="flt-strip">${Object.entries(FILTERS).map(([k, f]) => `<button data-flt="${k}" class="${(draft.filter || 'none') === k ? 'on' : ''}"><img src="${url}" alt="" style="filter:${f}"><span>${t('flt_' + k)}</span></button>`).join('')}</div>` : ''}</div>
@@ -940,7 +960,7 @@ route(/^\/create$/, async () => {
     const cap = $('#cap'); cap.oninput = () => { draft.caption = cap.value; $('#capn').textContent = cap.value.length + '/2200'; }; cap.oninput();
     $('#chg').onclick = () => { draft.file = draft.blob = null; draft.stickers = []; stepPick(); };
     $$('[data-kind]').forEach((b) => (b.onclick = () => { draft.kind = b.dataset.kind; if (draft.kind === 'moment') draft.audience = 'followers'; else draft.audience = draft.albumId ? 'album' : 'public'; stepDetails(); }));
-    if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; }; im.src = url; }
+    if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; $('#frame').style.width = `min(100%, calc(70vh * ${arNum(draft.dims)}))`; }; im.src = url; }
     $('#vonce')?.addEventListener('change', (e) => { draft.viewOnce = e.target.checked; });
     $('#duosel')?.addEventListener('change', (e) => { draft.duoId = Number(e.target.value) || null; });
     $('#txtadd')?.addEventListener('click', () => { let col = '#ffffff';
@@ -1005,6 +1025,7 @@ route(/^\/create$/, async () => {
   };
   stepPick();
 });
+const arNum = (ar) => { const [w, h] = String(ar).split('/').map(Number); return w > 0 && h > 0 ? Math.round((w / h) * 1000) / 1000 : 1; };
 // ---------- story tools: colours, filters, drawing ----------
 const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
 // Kring's own looks, named after European places and moods.
@@ -1394,6 +1415,7 @@ route(/^\/notifications$/, async () => {
       case 'duo_post': return t('n_duo_post', { u: who, name: esc(n.text || '') });
       case 'new_login': return t('n_new_login', { d: esc(n.text || '') });
       case 'invite_joined': return t('n_invite_joined', { u: who });
+      case 'story_share': return t('n_story_share', { u: who });
       case 'story_answer': return t('n_story_answer', { u: who, text: esc(n.text || '') });
       case 'countdown': return t('n_countdown', { text: esc(n.text || '') });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
@@ -1445,7 +1467,8 @@ route(/^\/messages\/(\d+)$/, async (uid) => {
     for (const m of msgs) {
       if (m.createdAt - lastT > 3600e3) box.insertAdjacentHTML('beforeend', `<div class="msg-time">${esc(new Date(m.createdAt).toLocaleString(S.lang, { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }))}</div>`);
       lastT = m.createdAt;
-      box.insertAdjacentHTML('beforeend', `<div class="msg ${m.mine ? 'me' : ''}" ${m.mine ? '' : `data-mid="${m.id}"`}>${richText(m.text)}</div>`);
+      if (m.post) box.insertAdjacentHTML('beforeend', `<div class="msg-post ${m.mine ? 'me' : ''}">${m.post.gone ? `<div class="msg muted">${t('post_gone')}</div>` : `<a class="shared-card" href="#/p/${m.post.id}"><div class="sc-head">${av(m.post.user, 24)}<b>${esc(m.post.user.username)}</b></div>${m.post.thumb ? `<div class="sc-img">${`<img src="${esc(m.post.thumb)}" alt="" loading="lazy">`}${m.post.isVideo ? `<span class="sc-play">${ic('i-reels')}</span>` : ''}</div>` : ''}${m.post.caption ? `<small>${esc(m.post.caption)}</small>` : ''}</a>`}</div>`);
+      if (m.text) box.insertAdjacentHTML('beforeend', `<div class="msg ${m.mine ? 'me' : ''}" ${m.mine ? '' : `data-mid="${m.id}"`}>${richText(m.text)}</div>`);
       lastId = Math.max(lastId, m.id);
     }
     box.dataset.lt = lastT;
@@ -1742,13 +1765,18 @@ route(/^\/settings\/interests$/, async () => {
   shell(topbar(t('interests_title')) + '<div class="pad" id="iv"><div class="spin"></div></div>');
   let d; try { d = await api('/api/me/interests'); } catch (e) { $('#iv').innerHTML = errText(e); return; }
   const chips = (arr, f) => arr.length ? `<div class="chips">${arr.map(f).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`;
-  $('#iv').innerHTML = `<p class="muted" style="margin-top:0">${t('interests_text')}</p>
+  const picked = new Set(d.picked || []);
+  $('#iv').innerHTML = `<h4 style="margin-top:0">${t('pick_title')}</h4><p class="muted small" style="margin-top:0">${t('pick_text')}</p>
+    <div class="cat-grid" id="cats">${(d.categories || []).map((k) => `<button class="cat ${picked.has(k) ? 'on' : ''}" data-cat="${k}">${CAT_EMOJI[k] || '•'} ${t('cat_' + k)}</button>`).join('')}</div>
+    <p class="muted" style="margin-top:18px">${t('interests_text')}</p>
     <h4>${t('interests_tags')}</h4>${chips(d.tags, (x) => `<span class="chip">#${esc(x.tag)}</span>`)}
     <h4>${t('interests_countries')}</h4>${chips(d.countries, (x) => `<span class="chip">${flag(x.code, 16)} ${esc(countryName(x.code))}</span>`)}
     <h4>${t('interests_people')}</h4>${d.people.length ? `<div class="list">${d.people.map((u) => `<a class="li" href="#/u/${esc(u.username)}">${av(u, 34)}<div class="t">${nameTag(u)}</div></a>`).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`}
     <div class="eu-note"><p>${t(d.personalisedAds ? 'interests_ads_on' : 'interests_ads_off')}</p><button class="btn sm" id="ck">${t('cookie_settings')}</button></div>
     <button class="btn block danger" id="reset">${t('interests_reset')}</button>
     <p class="hint">${t('interests_reset_hint')}</p>`;
+  $('#cats').onclick = async (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; const k = b.dataset.cat; picked.has(k) ? picked.delete(k) : picked.add(k); b.classList.toggle('on');
+    try { await api('/api/me/interests/picked', { method: 'PUT', body: { picked: [...picked] } }); } catch (err) { toast(errText(err)); } };
   $('#ck').onclick = () => cookieSheet();
   $('#reset').onclick = async () => { if (await confirmSheet(t('interests_reset'), t('interests_reset_q'), t('interests_reset'))) { await api('/api/me/interests', { method: 'DELETE' }); toast(t('done')); render(); } };
 });
@@ -2276,7 +2304,9 @@ function coverEditor(blob) {
       const sh = openSheet(`<h3>${t('cover_title')}</h3><div class="body"><p class="small" style="margin-top:0">${t('cover_text')}</p>
         <ul class="cover-list small"><li>✅ ${t('cover_keep')}</li><li>⬛ ${t('cover_hide')}</li></ul>
         <div class="row" style="gap:8px;margin-bottom:10px"><button class="btn sm" id="cvu" type="button">${t('cover_undo')}</button><span class="grow"></span><button class="btn sm" id="cvn" type="button">${t('cover_none')}</button><button class="btn sm primary" id="cvd" type="button">${t('cover_done')}</button></div><div class="cover-wrap"></div><p class="small muted" id="cvhint" style="margin:8px 0 0"></p></div>`);
-      sh.querySelector('.cover-wrap').appendChild(c); c.className = 'cover-canvas'; draw();
+      const wrap = sh.querySelector('.cover-wrap'); wrap.appendChild(c); c.className = 'cover-canvas'; draw();
+      const fit = () => { const maxW = wrap.clientWidth || 340, maxH = window.innerHeight * 0.48, k = Math.min(maxW / c.width, maxH / c.height); c.style.width = Math.round(c.width * k) + 'px'; c.style.height = Math.round(c.height * k) + 'px'; };
+      requestAnimationFrame(fit);
       let start = null; const pt = (e) => { const r = c.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return { x: ((p.clientX - r.left) / r.width) * c.width, y: ((p.clientY - r.top) / r.height) * c.height }; };
       const down = (e) => { e.preventDefault(); start = pt(e); boxes.push({ x: start.x, y: start.y, w: 0, h: 0 }); };
       const move = (e) => { if (!start) return; e.preventDefault(); const p = pt(e), b = boxes[boxes.length - 1]; b.x = Math.min(start.x, p.x); b.y = Math.min(start.y, p.y); b.w = Math.abs(p.x - start.x); b.h = Math.abs(p.y - start.y); draw(); };
@@ -2318,6 +2348,7 @@ document.addEventListener('click', (e) => { if (e.target.closest('[data-accounts
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) document.addEventListener(ev, () => clearTimeout(timer), true);
   document.addEventListener('click', (e) => { if (fired && e.target.closest('[data-longpress-acc]')) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
   document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-longpress-acc]')) e.preventDefault(); }); }
+const CAT_EMOJI = { music: '🎵', sport: '⚽', gaming: '🎮', travel: '✈️', food: '🍕', animals: '🐶', nature: '🌲', fashion: '👟', beauty: '💄', art: '🎨', photography: '📷', film: '🎬', tech: '💻', cars: '🏎️', humor: '😂', school: '📚', dance: '💃', diy: '🛠️', science: '🔭', europe: '🇪🇺' };
 // ---------- phone notifications ----------
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 async function enablePush() {

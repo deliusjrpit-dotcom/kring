@@ -614,7 +614,7 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .acc-dot { background: #ff2e63; color: #fff; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 2px 7px; }
 .add-back { margin-bottom: 10px; }
 .cover-wrap { border-radius: 12px; overflow: hidden; background: #111; touch-action: none; }
-.cover-canvas { display: block; width: 100%; height: auto; max-height: 48vh; object-fit: contain; cursor: crosshair; touch-action: none; user-select: none; }
+.cover-canvas { display: block; margin: 0 auto; cursor: crosshair; touch-action: none; user-select: none; }
 .cover-list { margin: 0 0 10px; padding-left: 0; list-style: none; } .cover-list li { margin: 4px 0; }
 .doc-blurred { filter: blur(6px); }
 .proof-view img { user-select: none; -webkit-user-drag: none; }
@@ -658,3 +658,25 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .btn.discord { background: #5865f2; color: #fff; border-color: #5865f2; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 .btn.discord svg { width: 20px; height: 20px; }
 .acc-tag.helper { background: #f59e0b22; color: #d97706; }
+/* share sheet */
+.share-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; margin: 12px 0; max-height: 38vh; overflow-y: auto; }
+.share-u { background: none; border: 0; padding: 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font: 600 12px/1.2 inherit; color: var(--ink); cursor: pointer; border-radius: 12px; position: relative; }
+.share-u span:last-child { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-u.on::after { content: '✓'; position: absolute; top: 2px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px; display: grid; place-items: center; border: 2px solid var(--bg); }
+.share-u.on .av { outline: 3px solid var(--brand); outline-offset: 2px; }
+.share-actions { display: flex; gap: 8px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+.share-actions button { flex: 1; background: var(--bg2); border: 0; border-radius: 14px; padding: 12px 6px; display: flex; flex-direction: column; align-items: center; gap: 6px; font: 600 12px/1.2 inherit; color: var(--ink); cursor: pointer; }
+.share-actions svg { width: 22px; height: 22px; }
+/* shared post in chat */
+.msg-post { display: flex; margin: 4px 0; } .msg-post.me { justify-content: flex-end; }
+.shared-card { display: block; width: 220px; border-radius: 16px; overflow: hidden; background: var(--bg2); border: 1px solid var(--line); text-decoration: none; color: var(--ink); }
+.sc-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; }
+.sc-img { position: relative; } .sc-img img { width: 100%; display: block; max-height: 280px; object-fit: cover; }
+.sc-play { position: absolute; right: 8px; top: 8px; color: #fff; filter: drop-shadow(0 1px 3px #0008); } .sc-play svg { width: 22px; height: 22px; }
+.shared-card small { display: block; padding: 8px 10px; color: var(--ink2); font-size: 12px; }
+/* post card on a story */
+.stk-post { background: #fff; color: #101014; padding: 10px 14px; border-radius: 16px; }
+.sp-card { display: flex; flex-direction: column; align-items: center; gap: 2px; } .sp-card svg { width: 20px; height: 20px; } .sp-card small { font-weight: 600; color: #ff3d5a; }
+.cat-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat { border: 1.5px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 999px; padding: 8px 14px; font: 600 14px/1.2 inherit; cursor: pointer; transition: all .15s; }
+.cat.on { background: var(--brand); border-color: var(--brand); color: #fff; }

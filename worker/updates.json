@@ -1,0 +1,16 @@
+[
+  {
+    "id": "2026-12-09",
+    "date": "9 December 2026",
+    "title": { "en": "New in Kring", "nl": "Nieuw in Kring" },
+    "items": [
+      { "emoji": "📤", "en": "Send posts and spins to friends", "nl": "Stuur posts en spins naar vrienden" },
+      { "emoji": "➕", "en": "Add any post to your story", "nl": "Zet elke post in je story" },
+      { "emoji": "🎨", "en": "Story tools: filters, drawing, colours", "nl": "Story-tools: filters, tekenen, kleuren" },
+      { "emoji": "❓", "en": "Question, scale and countdown stickers", "nl": "Vraag-, schaal- en aftelstickers" },
+      { "emoji": "✨", "en": "Pick your interests for For you", "nl": "Kies je interesses voor Voor jou" },
+      { "emoji": "👥", "en": "Up to 4 accounts + invite links", "nl": "Tot 4 accounts + uitnodigingslinks" },
+      { "emoji": "🛡️", "en": "AI Bot Hunter keeps bots out", "nl": "AI Bot Hunter houdt bots buiten" }
+    ]
+  }
+]

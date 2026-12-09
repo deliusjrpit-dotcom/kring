@@ -24,9 +24,25 @@ export const mainObject = (env) => {
   return ns.get((env.EU === 'off' ? ns : ns.jurisdiction('eu')).idFromName('main'));
 };
 
+// After every deploy, the official @kring account posts the newest update (see worker/updates.json + tools/make_update.py).
+import UPDATES from './updates.json';
+let updatesChecked = false;
+async function syncUpdates(env) {
+  const main = mainObject(env);
+  try { const av = await env.ASSETS.fetch(new Request('https://assets.local/updates/kring-avatar.jpg')); if (av.ok) await main.officialAvatar(await av.arrayBuffer()); } catch {}
+  for (const u of UPDATES.slice(-3)) {
+    try {
+      if (await main.hasUpdate(u.id)) continue;
+      const get = async (path) => { const r = await env.ASSETS.fetch(new Request('https://assets.local' + path)); return r.ok ? await r.arrayBuffer() : null; };
+      const jpg = await get(`/updates/${u.id}.jpg`); if (!jpg) continue;
+      await main.postUpdate(u, jpg, await get(`/updates/${u.id}.mp4`), await get(`/updates/${u.id}-thumb.jpg`));
+    } catch (e) { console.log('update post failed', u.id, String(e)); }
+  }
+}
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (!updatesChecked && env.ASSETS && ctx) { updatesChecked = true; ctx.waitUntil(syncUpdates(env)); }
     if (url.pathname.startsWith('/media/')) {
       const name = url.pathname.slice(7);
       if (!NAME_RE.test(name)) return new Response('Not found', { status: 404 });
@@ -52,5 +68,6 @@ export default {
   async scheduled(event, env, ctx) {
     // The Durable Object runs its own hourly alarm; this daily ping just makes sure it is awake.
     ctx.waitUntil(mainObject(env).fetch('https://kring.internal/api/config').catch(() => {}));
+    ctx.waitUntil(syncUpdates(env));
   },
 };

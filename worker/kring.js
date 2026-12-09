@@ -219,7 +219,7 @@ function canTag(tagger, target) {
   if (mode === 'following') return follows(target.id, tagger.id);
   return true;
 }
-const STICKERS = ['location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
+const STICKERS = ['post', 'location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
 const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 function cleanStickers(raw, user) {
@@ -361,7 +361,7 @@ async function checkName(username, displayName, bio, self = null) {
 }
 const needBusiness = (req, res, next) => (business() ? next() : fail(res, 403, 'business_needed'));
 app.get('/api/config', (req, res) => {
-  const users = get('SELECT COUNT(*) n FROM users WHERE is_ai = 0').n;
+  const users = get("SELECT COUNT(*) n FROM users WHERE is_ai = 0 AND username != 'kring'").n;
   const b = business();
   res.json({ discord: discordReady(), mail: mailReady(ENV), business: b ? { name: b.name, kvk: b.kvk, btw: b.btw || null, address: b.address || null, email: b.email || CONTACT_EMAIL } : null, contactEmail: CONTACT_EMAIL, minAge: MIN_AGE, langs: LANGS, hasUsers: users > 0, countries: COUNTRIES, hosting: { provider: 'Cloudflare', dataRegion: 'EU', users, goal: INDEPENDENCE_GOAL } });
 });
@@ -530,7 +530,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, discord: !!u.discord_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, discord: !!u.discord_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, createdAt: u.created_at, pickedCount: (() => { try { return JSON.parse(u.picked_interests || '[]').length; } catch { return 0; } })(), hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -582,7 +582,15 @@ app.patch('/api/me', auth, async (req, res) => {
 app.get('/api/me/interests', auth, (req, res) => {
   const i = algo.interests(req.user.id);
   res.json({ ...i, people: i.people.map((x) => ({ ...userOut(get('SELECT * FROM users WHERE id = ?', x.id)), score: x.score })).filter((x) => x.id),
-    since: req.user.interests_reset || null, personalisedAds: !!req.user.consent_ads });
+    since: req.user.interests_reset || null, personalisedAds: !!req.user.consent_ads,
+    categories: Object.keys(algo.CATEGORIES), picked: (() => { try { return JSON.parse(req.user.picked_interests || '[]'); } catch { return []; } })() });
+});
+// Tick or untick categories; they count in your For you page right away.
+app.put('/api/me/interests/picked', auth, (req, res) => {
+  const keys = [...new Set((Array.isArray(req.body?.picked) ? req.body.picked : []).filter((k) => algo.CATEGORIES[k]))].slice(0, 20);
+  run('UPDATE users SET picked_interests = ? WHERE id = ?', JSON.stringify(keys), req.user.id);
+  algo.forget(req.user.id); for (const k of [...rankCache.keys()]) if (k.endsWith(':' + req.user.id)) rankCache.delete(k);
+  res.json({ ok: true, picked: keys });
 });
 app.delete('/api/me/interests', auth, (req, res) => {
   run('UPDATE users SET interests_reset = ? WHERE id = ?', now(), req.user.id);
@@ -1168,8 +1176,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -1367,8 +1375,8 @@ app.get('/api/conversations', auth, (req, res) => {
   res.json({ conversations: rows.map((r) => {
     const u = get('SELECT * FROM users WHERE id = ?', r.other);
     if (!u || blockedEither(me, u.id)) return null;
-    const m = get('SELECT text, from_id, created_at FROM messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY id DESC LIMIT 1', me, u.id, u.id, me);
-    return { user: userOut(u), last: m.text.slice(0, 80), lastMine: m.from_id === me, at: m.created_at,
+    const m = get('SELECT text, from_id, created_at, post_id FROM messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY id DESC LIMIT 1', me, u.id, u.id, me);
+    return { user: userOut(u), last: m.text ? m.text.slice(0, 80) : m.post_id ? '📷 Post' : '', lastMine: m.from_id === me, at: m.created_at,
       unread: get('SELECT COUNT(*) n FROM messages WHERE from_id = ? AND to_id = ? AND read = 0', u.id, me).n };
   }).filter(Boolean) });
 });
@@ -1378,7 +1386,7 @@ app.get('/api/messages/:userId', auth, (req, res) => {
   const after = Number(req.query.after) || 0;
   const rows = all('SELECT * FROM messages WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id > ? ORDER BY id DESC LIMIT 200', me, other.id, other.id, me, after).reverse();
   run('UPDATE messages SET read = 1 WHERE from_id = ? AND to_id = ? AND read = 0', other.id, me);
-  res.json({ user: userOut(other), canMessage: canMessage(req.user, other), messages: rows.map((m) => ({ id: m.id, text: m.text, mine: m.from_id === me, createdAt: m.created_at, read: !!m.read })) });
+  res.json({ user: userOut(other), canMessage: canMessage(req.user, other), messages: rows.map((m) => ({ id: m.id, text: m.text, mine: m.from_id === me, createdAt: m.created_at, read: !!m.read, post: m.post_id ? sharedPostOut(req.user, m.post_id) : undefined })) });
 });
 app.post('/api/messages/:userId', auth, async (req, res) => {
   const other = get('SELECT * FROM users WHERE id = ?', Number(req.params.userId));
@@ -1397,6 +1405,53 @@ app.post('/api/messages/:userId', auth, async (req, res) => {
   res.json({ ok: true, id: Number(r.lastInsertRowid) });
 });
 
+// Send a post or spin to friends (in their messages).
+function sharedPostOut(viewer, id) {
+  const p = get('SELECT * FROM posts WHERE id = ?', id); if (!p) return { gone: true };
+  const a = get('SELECT * FROM users WHERE id = ?', p.user_id);
+  if (!a || !canSee(viewer, p, a)) return { gone: true };
+  return { id: p.id, kind: p.kind, isVideo: !!p.is_video, thumb: mediaUrl(p.thumb || (p.is_video ? null : p.media)), caption: (p.caption || '').slice(0, 120), user: userOut(a), width: p.width, height: p.height };
+}
+app.post('/api/posts/:id/send', auth, async (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  const to = [...new Set((Array.isArray(req.body?.to) ? req.body.to : []).map(Number).filter(Boolean))].slice(0, 20);
+  if (!to.length) return fail(res, 400, 'bad_request');
+  if (limited('send:' + req.user.id, 60, 3600e3)) return fail(res, 429, 'too_many');
+  if (team.shieldCheck(req.user.id, 'message')) return fail(res, 403, 'banned');
+  const text = clean(req.body?.text, 500);
+  if (text) { const c = await guard.checkText(text); if (c.verdict === 'block') return fail(res, 400, 'text_not_allowed'); }
+  let sent = 0;
+  for (const id of to) {
+    const other = get('SELECT * FROM users WHERE id = ?', id);
+    if (!canMessage(req.user, other)) continue;
+    run('INSERT INTO messages (from_id, to_id, text, post_id, read, created_at) VALUES (?, ?, ?, ?, 0, ?)', req.user.id, other.id, text || '', p.id, now());
+    pushLater(other.id); sent++;
+  }
+  res.json({ ok: true, sent });
+});
+// People you can send to: recent chats first, then people you follow.
+app.get('/api/share-targets', auth, (req, res) => {
+  const me = req.user.id, q = clean(req.query.q, 30).toLowerCase().replace(/^@/, '');
+  const ids = q ? all("SELECT id FROM users WHERE id != ? AND is_ai = 0 AND (username LIKE ? OR lower(display_name) LIKE ?) LIMIT 30", me, q + '%', '%' + q + '%').map((r) => r.id)
+    : [...new Set([...all('SELECT CASE WHEN from_id = ? THEN to_id ELSE from_id END AS o, MAX(id) m FROM messages WHERE from_id = ? OR to_id = ? GROUP BY o ORDER BY m DESC LIMIT 15', me, me, me).map((r) => r.o),
+      ...all("SELECT followee_id o FROM follows WHERE follower_id = ? AND status = 'accepted' ORDER BY created_at DESC LIMIT 40", me).map((r) => r.o)])];
+  res.json({ users: ids.map((id) => get('SELECT * FROM users WHERE id = ?', id)).filter((u) => u && canMessage(req.user, u)).slice(0, 30).map(userOut) });
+});
+// Put someone's post on your own story (a card that links to the post).
+app.post('/api/posts/:id/to-story', auth, async (req, res) => {
+  const p = postFor(req, res); if (!p) return;
+  const a = get('SELECT * FROM users WHERE id = ?', p.user_id);
+  if (p.kind === 'moment' || p.audience !== 'public' || p.album_id || (a.private && a.id !== req.user.id)) return fail(res, 400, 'not_shareable');
+  if (limited('tostory:' + req.user.id, 20, 3600e3)) return fail(res, 429, 'too_many');
+  const src = p.thumb || (p.is_video ? null : p.media); if (!src) return fail(res, 400, 'not_shareable');
+  const r0 = await media.shardOf(ENV, src).fetch(`https://media/get?name=${src}`); if (!r0.ok) return fail(res, 400, 'not_shareable');
+  const copy = await media.store(ENV, new Uint8Array(await r0.arrayBuffer()), 'jpg');
+  const stickers = JSON.stringify([{ type: 'post', pid: p.id, user: a.username, x: 0.5, y: 0.5, scale: 1, rot: 0, style: 0 }]);
+  const r = run(`INSERT INTO posts (user_id, kind, caption, is_video, audience, status, media, width, height, stickers, created_at) VALUES (?, 'moment', '', 0, ?, 'ready', ?, ?, ?, ?, ?)`,
+    req.user.id, req.user.private ? 'followers' : 'public', copy, p.width || 1080, p.height || 1350, stickers, now());
+  if (p.user_id !== req.user.id) notify(p.user_id, req.user.id, 'story_share', p.id, null);
+  res.json({ ok: true, id: Number(r.lastInsertRowid) });
+});
 // ---------- circles ----------
 app.get('/api/circles', auth, (req, res) => {
   const rows = all('SELECT * FROM circles WHERE owner_id = ? ORDER BY name', req.user.id);
@@ -1833,9 +1888,13 @@ const previewCache = new Map();
 async function withPreview(m) {
   if (!m || m.type === 'sound' || m.type === 'deezer' || m.preview) return m;
   try {
-    const q = `${m.artist || ''} ${String(m.title || '').replace(/\(.*?\)|\[.*?\]|official (music )?video|lyrics?/gi, '')}`.trim();
-    const j = await fetchJson('https://api.deezer.com/search?limit=1&q=' + encodeURIComponent(q));
-    if (j.data?.[0]?.id) m.preview = String(j.data[0].id);
+    // Find the same song on Deezer for a 30-second preview that can play by itself. Try artist + title, then the title alone.
+    const title = String(m.title || '').replace(/\(.*?\)|\[.*?\]|official (music )?video|lyrics?|\bft\.?.*$|\bfeat\.?.*$/gi, '').replace(/\s+[-–]\s+.*$/, '').trim();
+    for (const q of [`${m.artist || ''} ${title}`.trim(), title, String(m.title || '')]) {
+      if (!q) continue;
+      const j = await fetchJson('https://api.deezer.com/search?limit=1&q=' + encodeURIComponent(q)).catch(() => null);
+      if (j?.data?.[0]?.id && j.data[0].preview) { m.preview = String(j.data[0].id); break; }
+    }
   } catch {}
   return m;
 }
@@ -2727,6 +2786,13 @@ async function maintenance() {
   if (hour >= 8) await team.dailyReport().catch(() => {});
   // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
   if (hour === 4 && now() - Number(meta.get('name_scan') || 0) > 20 * 3600e3) { meta.set('name_scan', now()); await scanNames().catch(() => {}); }
+  // Older posts with music from Spotify, SoundCloud or YouTube: find a preview so the music plays by itself.
+  for (const p of all("SELECT id, music FROM posts WHERE music IS NOT NULL AND music NOT LIKE '%\"preview\"%' AND music NOT LIKE '%\"type\":\"sound\"%' AND music NOT LIKE '%\"type\":\"deezer\"%' ORDER BY id DESC LIMIT 25")) {
+    try { const m = await withPreview(JSON.parse(p.music)); if (m.preview) run('UPDATE posts SET music = ? WHERE id = ?', JSON.stringify(m), p.id); } catch {}
+  }
+  for (const u of all("SELECT id, song FROM users WHERE song IS NOT NULL AND song NOT LIKE '%\"preview\"%' AND song NOT LIKE '%\"type\":\"sound\"%' AND song NOT LIKE '%\"type\":\"deezer\"%' LIMIT 25")) {
+    try { const m = await withPreview(JSON.parse(u.song)); if (m.preview) run('UPDATE users SET song = ? WHERE id = ?', JSON.stringify(m), u.id); } catch {}
+  }
   // IP addresses: forget them after 90 days.
   run('UPDATE users SET signup_ip = NULL WHERE signup_ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
   run('UPDATE users SET last_ip = NULL, last_ip_at = NULL WHERE last_ip IS NOT NULL AND last_ip_at < ?', now() - 90 * DAY);
@@ -2768,6 +2834,30 @@ export class Kring extends DurableObject {
   }
   async alarm() {
     try { await maintenance(); } finally { await this.ctx.storage.setAlarm(Date.now() + 3600e3); }
+  }
+  // ---------- update announcements by @kring ----------
+  // The Worker hands over the picture and spin made by tools/make_update.py; each update is posted once.
+  async officialAvatar(jpg) {
+    const k = await ensureOfficial(); if (k.avatar) return 'has';
+    run('UPDATE users SET avatar = ? WHERE id = ?', await media.store(ENV, cleanJpeg(jpg).bytes, 'jpg'), k.id); return 'set';
+  }
+  async hasUpdate(id) { return !!get('SELECT 1 x FROM curated WHERE source = ?', 'update:' + id); }
+  async postUpdate(u, jpg, mp4, thumb) {
+    if (get('SELECT 1 x FROM curated WHERE source = ?', 'update:' + u.id)) return 'already';
+    run('INSERT OR IGNORE INTO curated (source, created_at) VALUES (?, ?)', 'update:' + u.id, now());
+    const k = await ensureOfficial();
+    const list = (lang) => u.items.map((it) => `${it.emoji || '•'} ${it[lang]}`).join('\n');
+    const caption = `${u.title.en} ✨\n\n${list('en')}\n\n🇳🇱 ${u.title.nl}:\n${list('nl')}\n\n#kringupdate #kring`;
+    const img = cleanJpeg(jpg);
+    const imgName = await media.store(ENV, img.bytes, 'jpg');
+    run(`INSERT INTO posts (user_id, kind, caption, media, width, height, is_video, audience, status, created_at) VALUES (?, 'photo', ?, ?, ?, ?, 0, 'public', 'ready', ?)`, k.id, caption.slice(0, 2200), imgName, img.width || 1080, img.height || 1350, now());
+    if (mp4 && thumb) {
+      const vid = await media.store(ENV, new Uint8Array(stripMp4Meta(mp4)), 'mp4');
+      const th = await media.store(ENV, cleanJpeg(thumb).bytes, 'jpg');
+      run(`INSERT INTO posts (user_id, kind, caption, media, thumb, width, height, duration, is_video, audience, status, created_at) VALUES (?, 'reel', ?, ?, ?, 720, 1280, 15, 1, 'public', 'ready', ?)`, k.id, `${u.title.en} – ${u.date} ✨ #kringupdate`, vid, th, now() + 1);
+    }
+    team.log('helper', '@kring posted an update', '@kring', u.id);
+    return 'posted';
   }
   // Called by the Worker before it streams a photo/video: may this visitor see it?
   async mediaAllowed(cookieHeader, name) {
