@@ -614,7 +614,7 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .acc-dot { background: #ff2e63; color: #fff; border-radius: 999px; font-size: 12px; font-weight: 800; padding: 2px 7px; }
 .add-back { margin-bottom: 10px; }
 .cover-wrap { border-radius: 12px; overflow: hidden; background: #111; touch-action: none; }
-.cover-canvas { display: block; width: 100%; height: auto; max-height: 60vh; object-fit: contain; cursor: crosshair; touch-action: none; user-select: none; }
+.cover-canvas { display: block; width: 100%; height: auto; max-height: 48vh; object-fit: contain; cursor: crosshair; touch-action: none; user-select: none; }
 .cover-list { margin: 0 0 10px; padding-left: 0; list-style: none; } .cover-list li { margin: 4px 0; }
 .doc-blurred { filter: blur(6px); }
 .proof-view img { user-select: none; -webkit-user-drag: none; }
@@ -657,3 +657,4 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .stk-ask, .stk-slider, .stk-countdown { white-space: normal; z-index: 6; }
 .btn.discord { background: #5865f2; color: #fff; border-color: #5865f2; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 .btn.discord svg { width: 20px; height: 20px; }
+.acc-tag.helper { background: #f59e0b22; color: #d97706; }

@@ -1803,16 +1803,18 @@ route(/^\/settings\/verify$/, async () => {
       <button class="btn sm block" id="vcopy" type="button">${t('copy')}</button><p class="small muted">${t('vm_links_after')}</p></div>
     <div id="vvideo"><div class="proof"><div class="proof-h">${ic('i-camera')}<b>${t('verify_video')}</b></div>
       <ol class="small">${['vv1', 'vv2', 'vv3', 'vv4'].map((k) => `<li>${t(k)}</li>`).join('')}</ol>
-      <label class="btn block" id="vvl">${ic('i-camera')} <span id="vvt">${t('verify_video_btn')}</span><input type="file" accept="video/*" capture="user" id="vvf" hidden></label></div>
+      <label class="btn block" id="vvl">${ic('i-camera')} <span id="vvt">${t('verify_video_btn')}</span><input type="file" accept="video/*" capture="user" id="vvf" hidden></label>
+      <label class="btn block" style="margin-top:8px">${ic('i-image')} ${t('verify_video_gallery')}<input type="file" accept="video/*,video/mp4,video/quicktime" id="vvg" hidden></label></div>
     <div class="proof"><div class="proof-h">${ic('i-badge')}<b>${t('verify_doc')}</b></div>
       <p class="small muted">${t('verify_doc_text')}</p>
-      <label class="btn block" id="vdl">${ic('i-camera')} <span id="vdt">${t('verify_doc_btn')}</span><input type="file" accept="image/*" id="vdf" hidden></label></div>
+      <label class="btn block" id="vdl">${ic('i-camera')} <span id="vdt">${t('verify_doc_btn')}</span><input type="file" accept="image/*,.heic,.heif" id="vdf" hidden></label></div>
     <p class="hint">${t('verify_privacy')}</p>
     <label class="row" style="align-items:flex-start;gap:10px;margin:10px 0"><input type="checkbox" id="vcons" style="width:20px;height:20px;margin-top:2px;accent-color:var(--brand)"><span class="small">${t('verify_consent')}</span></label></div>
     <div class="bar" id="vbar" hidden><i></i></div><div class="err" id="err"></div><button class="btn primary block" id="go">${t('send_request')}</button>`;
   let vid = null, docBlob = null, vframes = [], method = 'video';
   $('#vmeth').onclick = (e) => { const b = e.target.closest('[data-m]'); if (!b) return; method = b.dataset.m; $$('#vmeth [data-m]').forEach((x) => x.classList.toggle('on', x === b)); $('#vlinks').hidden = method !== 'links'; $('#vvideo').hidden = method === 'links'; };
   $('#vcopy').onclick = () => { navigator.clipboard?.writeText(code).then(() => toast(t('copied'))).catch(() => {}); };
+  $('#vvg').onchange = (e) => $('#vvf').onchange(e);
   $('#vvf').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     if (f.size > 40 * 1024 * 1024) { toast(t('err_verify_video_big')); return; }
@@ -1920,7 +1922,8 @@ route(/^\/hq\/user\/(\d+)$/, async (id) => {
   box.innerHTML = `<div class="row" style="gap:14px;margin-bottom:14px">${av({ ...a, displayName: a.displayName }, 64)}<div class="grow"><h2 style="margin:0">${esc(a.displayName)}</h2><a href="#/u/${esc(a.username)}" class="muted">@${esc(a.username)}</a></div>
       <button class="btn sm" id="vlock">${ic('i-lock')} ${t('vault_lock')}</button></div>
     <div class="dv-grid">
-    ${card('dv_account', 'i-users', row('email', a.email) + row('recovery_email', a.recoveryEmail) + row('phone', a.phone) + row('birthday', a.birthdate) + row('dv_age', a.age) + row('country', a.country ? countryName(a.country) : '') + row('language', LANG_NAMES[a.language] || a.language) + row('dv_role', a.role) + row('dv_verified', a.verified) + row('private_account', a.private) + row('dv_ai', a.aiAccount) + row('dv_created', when(a.createdAt)) + row('dv_last_seen', when(a.lastSeen)) + row('Mastodon', a.mastodon) + row('Spotify', a.spotify) + (a.banned ? row('dv_banned', when(a.banned.until) + ' – ' + a.banned.reason) : ''))}
+    ${card('dv_account', 'i-users', row('email', a.email) + row('recovery_email', a.recoveryEmail) + row('phone', a.phone) + row('birthday', a.birthdate) + row('dv_age', a.age) + row('country', a.country ? countryName(a.country) : '') + row('language', LANG_NAMES[a.language] || a.language) + row('dv_role', a.role) + row('dv_verified', a.verified) + row('private_account', a.private) + row('dv_ai', a.aiAccount) + row('dv_created', when(a.createdAt)) + row('dv_last_seen', when(a.lastSeen)) + row('Mastodon', a.mastodon) + row('Discord', a.discord) + row('Spotify', a.spotify) + row('dv_label', a.label ? t('label_' + a.label) : '') + row('dv_botscore', a.botScore === null ? '' : Math.round(a.botScore * 100) + '%') + (a.banned ? row('dv_banned', when(a.banned.until) + ' – ' + a.banned.reason) : ''))}
+      ${card('dv_security', 'i-shield', row('dv_signup_ip', a.signupIp) + row('dv_last_ip', a.lastIp ? a.lastIp + ' (' + when(a.lastIpAt) + ')' : '') + row('dv_same_ip', (a.sameIpAccounts || []).map((x) => '@' + x).join(', ')) + (a.sessions || []).map((x) => row(when(x.at), [x.device, x.ip, x.country ? countryName(x.country) : ''].filter(Boolean).join(' · '))).join('') + `<p class="hint">${t('dv_ip_note')}</p>`)}
     ${card('dv_consent', 'i-shield', row('dv_c_stats', d.consent.statistics) + row('dv_c_ads', d.consent.personalisedAds) + row('dv_c_chrono', d.consent.chronologicalFeed) + row('dv_c_reset', d.consent.interestsResetAt ? when(d.consent.interestsResetAt) : ''))}
     ${card('dv_activity', 'i-heart', `<div class="kpis tight">${Object.entries(d.activity).map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('dv_' + k)}</span></div>`).join('')}</div>`)}
     ${card('dv_interests', 'i-bot', `<div class="chips">${d.interests.topics.map((x) => `<span class="chip">#${esc(x.tag)}</span>`).join('') || `<span class="muted small">${t('nothing_yet')}</span>`}</div><div class="chips">${d.interests.countries.map((x) => `<span class="chip">${flag(x.code, 16)} ${esc(countryName(x.code))}</span>`).join('')}</div>
@@ -1959,11 +1962,12 @@ async function hqOverview(box) {
     <div class="kpis">${[['users', s.users], ['new_24h', s.newUsers], ['active_24h', s.active], ['posts', s.posts], ['open_reports', s.reports], ['open_appeals', s.appeals], ['banned', s.banned], ['ai_actions', s.aiActions], ...(d.role === 'owner' ? [['ad_views', s.adImpressions], ['ad_clicks', s.adClicks]] : [])].map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('kpi_' + k)}</span></div>`).join('')}</div>
     <div class="sect">${t('ai_team')}</div>
     <div class="team">${agents.map(([i, n, desc, on, st]) => `<div class="agent"><span class="ic">${ic(i)}</span><div><b>AI ${n}</b><small>${esc(desc)}</small><small style="margin-top:4px">${dot(on, !on)}${esc(st)}</small></div></div>`).join('')}</div>
-    ${d.role === 'owner' ? `<div class="row wrap" style="gap:8px;margin:0 16px 12px"><button class="btn sm" id="hb">${ic('i-users')} ${t('hunt_now')}</button><button class="btn sm" id="cu">${ic('i-reels')} ${t('curate_now')}</button></div>` : ''}
+    ${d.role === 'owner' ? `<div class="row wrap" style="gap:8px;margin:0 16px 12px"><button class="btn sm" id="hb">${ic('i-users')} ${t('hunt_now')}</button><button class="btn sm" id="cu">${ic('i-reels')} ${t('curate_now')}</button><button class="btn sm primary" id="offi">${ic('i-check')} ${t('use_official')}</button></div>` : ''}
     <div class="card"><div class="row"><h4 class="grow">${t('daily_report')}${d.report ? ` · ${esc(d.report.day)}` : ''}</h4>${d.role === 'owner' ? `<button class="btn sm" id="rn">${t('refresh')}</button>` : ''}</div>
       <div class="daily">${d.report ? esc(d.report.summary) : t('no_report')}</div></div>`;
   $('#rn')?.addEventListener('click', async (e) => { e.target.disabled = true; e.target.textContent = '…'; await api('/api/admin/report-now', { method: 'POST' }); render(); });
   $('#hb')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/admin/hunt-bots', { method: 'POST' }); toast(t('hunt_done', r)); } catch (err) { toast(errText(err)); } b.disabled = false; });
+  $('#offi')?.addEventListener('click', async () => { try { await api('/api/admin/official/use', { method: 'POST' }); await refreshMe(); toast(t('acc_switched', { u: 'kring' })); go('/u/kring'); render(); } catch (err) { toast(errText(err)); } });
   $('#cu')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; try { const r = await api('/api/admin/curate', { method: 'POST' }); toast(r.ok ? t('curate_done', { u: r.by, t: r.title }) : t('curate_none')); } catch (err) { toast(errText(err)); } render(); });
 }
 function hqMedia(p) { if (!p) return ''; const src = p.isVideo ? p.thumb : p.media; return src ? `<a href="${p.isVideo ? esc(p.media) : '#/p/' + p.id}" target="${p.isVideo ? '_blank' : ''}"><img class="media-sm" src="${esc(src)}" alt=""></a>` : ''; }
@@ -2048,7 +2052,7 @@ async function hqUsers(box) {
       <button class="btn sm" data-u="badge" data-id="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? t('remove_badge') : t('give_badge')}</button>
       <button class="btn sm" data-u="reset" data-id="${u.id}">${t('reset_link')}</button>
       ${owner ? `<button class="btn sm" data-u="role" data-id="${u.id}" data-v="${u.role === 'mod' ? 'user' : 'mod'}">${u.role === 'mod' ? t('remove_mod') : t('make_mod')}</button>
-        <select class="input sm-select" data-label-u="${u.id}"><option value="">${t('acct_person')}</option><option value="business" ${u.label === 'business' || u.label === 'official' ? 'selected' : ''}>${t('acct_business')}</option><option value="political" ${u.label === 'political' ? 'selected' : ''}>${t('acct_political')}</option></select>
+        <select class="input sm-select" data-label-u="${u.id}"><option value="">${t('acct_person')}</option><option value="business" ${u.label === 'business' || u.label === 'official' ? 'selected' : ''}>${t('acct_business')}</option><option value="political" ${u.label === 'political' ? 'selected' : ''}>${t('acct_political')}</option><option value="helper" ${u.label === 'helper' ? 'selected' : ''}>${t('label_helper')}</option></select>
         <a class="btn sm" href="#/hq/user/${u.id}">${ic('i-lock')} ${t('user_data')}</a><button class="btn sm" data-u="plus" data-id="${u.id}">Kring+</button><button class="btn sm" data-u="ai" data-id="${u.id}" data-v="${u.ai ? 0 : 1}">${u.ai ? t('unmark_ai') : t('mark_ai')}</button><button class="btn sm danger" data-u="delete" data-id="${u.id}" data-name="${esc(u.username)}">${t('delete_account')}</button>` : ''}</div>`}</div>`).join('') || `<p class="center muted pad">${t('no_results')}</p>`;
   $('#rmai')?.addEventListener('click', async () => { if (await confirmSheet(t('remove_ai_users'), t('remove_ai_users_q'), t('delete'))) { const r = await api('/api/admin/ai-users', { method: 'DELETE' }); toast(t('removed_n', { n: r.removed })); hqUsers(box); } });
   let tm; $('#uq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(() => go(`/hq?tab=users&q=${encodeURIComponent(e.target.value)}&filter=${$('#uf').value}`), 400); };
@@ -2271,7 +2275,7 @@ function coverEditor(blob) {
       const boxes = []; const draw = () => { x.drawImage(img, 0, 0); x.fillStyle = '#000'; for (const b of boxes) x.fillRect(b.x, b.y, b.w, b.h); };
       const sh = openSheet(`<h3>${t('cover_title')}</h3><div class="body"><p class="small" style="margin-top:0">${t('cover_text')}</p>
         <ul class="cover-list small"><li>✅ ${t('cover_keep')}</li><li>⬛ ${t('cover_hide')}</li></ul>
-        <div class="cover-wrap"></div><div class="row" style="gap:8px;margin-top:10px"><button class="btn sm" id="cvu" type="button">${t('cover_undo')}</button><span class="grow"></span><button class="btn sm" id="cvn" type="button">${t('cover_none')}</button><button class="btn sm primary" id="cvd" type="button">${t('cover_done')}</button></div></div>`);
+        <div class="row" style="gap:8px;margin-bottom:10px"><button class="btn sm" id="cvu" type="button">${t('cover_undo')}</button><span class="grow"></span><button class="btn sm" id="cvn" type="button">${t('cover_none')}</button><button class="btn sm primary" id="cvd" type="button">${t('cover_done')}</button></div><div class="cover-wrap"></div><p class="small muted" id="cvhint" style="margin:8px 0 0"></p></div>`);
       sh.querySelector('.cover-wrap').appendChild(c); c.className = 'cover-canvas'; draw();
       let start = null; const pt = (e) => { const r = c.getBoundingClientRect(), p = e.touches ? e.touches[0] : e; return { x: ((p.clientX - r.left) / r.width) * c.width, y: ((p.clientY - r.top) / r.height) * c.height }; };
       const down = (e) => { e.preventDefault(); start = pt(e); boxes.push({ x: start.x, y: start.y, w: 0, h: 0 }); };
@@ -2281,7 +2285,8 @@ function coverEditor(blob) {
       const finish = (ok) => { window.removeEventListener('pointerup', up); URL.revokeObjectURL(url); closeSheet(); if (!ok) return resolve(null); draw(); c.toBlob((b) => resolve(b), 'image/jpeg', 0.9); };
       sh.querySelector('#cvu').onclick = () => { boxes.pop(); draw(); };
       sh.querySelector('#cvn').onclick = () => finish(true); // e.g. a handwritten note: nothing to cover
-      sh.querySelector('#cvd').onclick = () => { if (!boxes.length && !confirm(t('cover_sure'))) return; finish(true); };
+      let warned = false;
+      sh.querySelector('#cvd').onclick = () => { if (!boxes.length && !warned) { warned = true; sh.querySelector('#cvhint').textContent = t('cover_sure') + ' ' + t('cover_tap_again'); return; } finish(true); };
     };
     img.onerror = () => resolve(null); img.src = url;
   });

@@ -108,9 +108,12 @@ const sessCookie = (req, name, val) => `${name}=${val}; Path=/; HttpOnly; SameSi
 function setAccounts(req, res, list) { res.set('Set-Cookie', sessCookie(req, 'kring_accts', list.map((a) => a.token).join('.'))); }
 // Room for one more account on this device? (logging in again to an account that is already here is always fine)
 const accountRoom = (req, userId) => deviceAccounts(req).filter((a) => a.userId !== userId).length < MAX_ACCOUNTS;
+// IP addresses are kept for security only (logins, spam and bots), at most 90 days, and only the owner sees them (data vault).
+const ipOf = (req) => (String(req.ip || '').trim().slice(0, 45) || null);
 function setSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
-  run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?)', sha(token), userId, now(), now() + 60 * DAY, deviceName(req.get('user-agent')));
+  run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at, ua, ip, country) VALUES (?, ?, ?, ?, ?, ?, ?)', sha(token), userId, now(), now() + 60 * DAY, deviceName(req.get('user-agent')), ipOf(req), clean(req.get('x-geo-country'), 2).toLowerCase() || null);
+  run('UPDATE users SET last_ip = ?, last_ip_at = ?, signup_ip = COALESCE(signup_ip, ?) WHERE id = ?', ipOf(req), now(), ipOf(req), userId);
   res.set('Set-Cookie', sessCookie(req, 'kring_sid', token));
   const others = deviceAccounts(req).filter((a) => a.userId !== userId);
   setAccounts(req, res, [...others.slice(-(MAX_ACCOUNTS - 1)), { token, userId }]);
@@ -133,7 +136,7 @@ app.use((req, res, next) => {
       req.user = get('SELECT * FROM users WHERE id = ?', s.user_id);
       if (req.user && (!seenCache.get(req.user.id) || now() - seenCache.get(req.user.id) > 300e3)) {
         seenCache.set(req.user.id, now());
-        run('UPDATE users SET last_seen = ? WHERE id = ?', now(), req.user.id);
+        run('UPDATE users SET last_seen = ?, last_ip = ?, last_ip_at = ? WHERE id = ?', now(), ipOf(req), now(), req.user.id);
       }
     }
   }
@@ -569,7 +572,7 @@ app.patch('/api/me', auth, async (req, res) => {
   if (b.hideAi !== undefined) run('UPDATE users SET hide_ai = ? WHERE id = ?', b.hideAi ? 1 : 0, u.id);
   if (b.lessPolitics !== undefined) run('UPDATE users SET less_politics = ? WHERE id = ?', b.lessPolitics ? 1 : 0, u.id);
   // Account type: people choose person, business or political themselves (moderators can correct it in Kring HQ).
-  if (b.accountLabel !== undefined && ['business', 'political', null, ''].includes(b.accountLabel)) run('UPDATE users SET account_label = ? WHERE id = ?', b.accountLabel || null, u.id);
+  if (b.accountLabel !== undefined && u.account_label !== 'helper' && ['business', 'political', null, ''].includes(b.accountLabel)) run('UPDATE users SET account_label = ? WHERE id = ?', b.accountLabel || null, u.id);
   if (b.hideAi !== undefined || b.lessPolitics !== undefined) for (const k of [...rankCache.keys()]) if (k.endsWith(':' + u.id)) rankCache.delete(k);
   run('UPDATE users SET display_name = ?, bio = ?, username = ?, private = ?, lang = ?, country = ?, chrono_feed = ?, song = ?, recovery_email = ?, phone = ?, allow_tags = ? WHERE id = ?', displayName, bio, username, priv, lang, country, chrono, song, recoveryEmail, phone, allowTags, u.id);
   if (u.private && !priv) run("UPDATE follows SET status = 'accepted' WHERE followee_id = ? AND status = 'pending'", u.id);
@@ -1152,7 +1155,7 @@ app.post('/api/me/2fa/disable', auth, async (req, res) => {
 });
 app.get('/api/me/sessions', auth, (req, res) => {
   const cur = sha(cookie(req, 'kring_sid') || '');
-  res.json({ sessions: all('SELECT token_hash, created_at, ua FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', req.user.id, now()).map((x) => ({ id: x.token_hash.slice(0, 12), device: x.ua || 'Device', createdAt: x.created_at, current: x.token_hash === cur })) });
+  res.json({ sessions: all('SELECT token_hash, created_at, ua, country FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC', req.user.id, now()).map((x) => ({ id: x.token_hash.slice(0, 12), device: x.ua || 'Device', createdAt: x.created_at, current: x.token_hash === cur })) });
 });
 app.delete('/api/me/sessions', auth, (req, res) => { run('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?', req.user.id, sha(cookie(req, 'kring_sid') || '')); res.json({ ok: true }); });
 app.get('/api/push/key', auth, async (req, res) => res.json({ key: (await vapidKeys()).pub }));
@@ -2157,7 +2160,7 @@ admin.post('/users/:id/role', ownerOnly, (req, res) => {
 });
 admin.post('/users/:id/label', (req, res) => {
   const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id)); if (!u) return fail(res, 404, 'not_found');
-  const label = ['business', 'political'].includes(req.body?.label) ? req.body.label : null;
+  const label = ['business', 'political', 'helper'].includes(req.body?.label) ? req.body.label : null;
   run('UPDATE users SET account_label = ? WHERE id = ?', label, u.id); modLog(req.user, 'account label → ' + (label || 'none'), '@' + u.username);
   res.json({ ok: true });
 });
@@ -2293,7 +2296,11 @@ function dossier(u) {
       country: u.country, language: u.lang, role: u.role, verified: !!u.verified, verifiedLabel: u.verified_label, private: !!u.private, aiAccount: !!u.is_ai,
       plusUntil: u.plus_until, mastodon: u.mastodon_id, spotify: get('SELECT display_name FROM spotify_links WHERE user_id = ?', u.id)?.display_name || null,
       createdAt: u.created_at, lastSeen: u.last_seen, bio: u.bio, avatar: mediaUrl(u.avatar), banner: mediaUrl(u.banner),
-      banned: isBanned(u) ? { until: u.banned_until, reason: u.ban_reason } : null },
+      banned: isBanned(u) ? { until: u.banned_until, reason: u.ban_reason } : null,
+      discord: u.discord_id || null, label: u.account_label || null, botScore: u.bot_score ?? null,
+      signupIp: u.signup_ip || null, lastIp: u.last_ip || null, lastIpAt: u.last_ip_at || null,
+      sessions: all('SELECT created_at, ua, ip, country FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC LIMIT 20', u.id, now()).map((x) => ({ at: x.created_at, device: x.ua, ip: x.ip, country: x.country })),
+      sameIpAccounts: u.last_ip ? all('SELECT username FROM users WHERE id != ? AND (last_ip = ? OR signup_ip = ?) LIMIT 20', u.id, u.last_ip, u.last_ip).map((x) => x.username) : [] },
     consent: { statistics: !!u.consent_analytics, personalisedAds: !!u.consent_ads, chronologicalFeed: !!u.chrono_feed, interestsResetAt: u.interests_reset || null },
     activity: {
       posts: n("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind = 'photo'", u.id), spins: n("SELECT COUNT(*) n FROM posts WHERE user_id = ? AND kind = 'reel'", u.id),
@@ -2529,6 +2536,26 @@ async function curateSpin({ force = false } = {}) {
   return { ok: false, why: 'nothing suitable found this time' };
 }
 admin.post('/curate', ownerOnly, async (req, res) => res.json(await curateSpin({ force: true })));
+// ---------- official @kring account ----------
+// Kring's own account for news and updates. Nobody else can take this name (see names.js). It has no password:
+// the owner opens it from Kring HQ ("Use the Kring account") and it then sits in their account switcher.
+async function ensureOfficial() {
+  let k = get("SELECT * FROM users WHERE username = 'kring'");
+  if (!k) {
+    const r = run(`INSERT INTO users (username, email, display_name, pass_hash, birthdate, role, lang, bio, verified, verified_label, account_label, created_at)
+      VALUES ('kring', 'official@kring.invalid', 'Kring', ?, '2000-01-01', 'user', 'en', ?, 1, 'Official account', 'business', ?)`,
+      await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10), 'The official Kring account 🇪🇺 News, updates and tips. A European social network – made in Europe, data in Europe.', now());
+    k = get('SELECT * FROM users WHERE id = ?', Number(r.lastInsertRowid));
+    team.log('helper', 'created the official @kring account', '@kring', '');
+  }
+  return k;
+}
+admin.post('/official/use', ownerOnly, async (req, res) => {
+  const k = await ensureOfficial();
+  if (!accountRoom(req, k.id)) return fail(res, 400, 'max_accounts');
+  setSession(req, res, k.id); modLog(req.user, 'opened the official @kring account', '@kring');
+  res.json({ ok: true });
+});
 // ---------- AI Bot Hunter ----------
 // Scores accounts on signs of being a bot. Clear bots are blocked straight away (they can appeal to a human);
 // accounts in doubt go to the queue in Kring HQ. Blocked bots that don't appeal within 30 days are deleted.
@@ -2554,6 +2581,8 @@ function botSignals(u) {
   if (linkComments >= 3) add(0.15, `${linkComments} comments with links`);
   if (massDm >= 5) add(0.35, `same message to ${massDm} people`);
   if (twins >= 3) add(0.2, `${twins} look-alike accounts made at the same time`);
+  const sameIp = u.signup_ip ? get('SELECT COUNT(*) n FROM users WHERE id != ? AND is_ai = 0 AND signup_ip = ? AND ABS(created_at - ?) < ?', u.id, u.signup_ip, u.created_at, DAY).n : 0;
+  if (sameIp >= 3) add(0.25, `${sameIp} other accounts made from the same internet connection that day`);
   return { score: Math.min(1, Math.round(score * 100) / 100), signals: sig };
 }
 async function huntBots({ all: everyone = false } = {}) {
@@ -2698,6 +2727,10 @@ async function maintenance() {
   if (hour >= 8) await team.dailyReport().catch(() => {});
   // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
   if (hour === 4 && now() - Number(meta.get('name_scan') || 0) > 20 * 3600e3) { meta.set('name_scan', now()); await scanNames().catch(() => {}); }
+  // IP addresses: forget them after 90 days.
+  run('UPDATE users SET signup_ip = NULL WHERE signup_ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
+  run('UPDATE users SET last_ip = NULL, last_ip_at = NULL WHERE last_ip IS NOT NULL AND last_ip_at < ?', now() - 90 * DAY);
+  run('UPDATE sessions SET ip = NULL WHERE ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
   // Countdown stickers: tell everyone who asked for a reminder.
   for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
   await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
