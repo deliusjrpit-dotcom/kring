@@ -869,7 +869,9 @@ function reelSound(el, play) {
 function reelHTML(p) {
   const u = p.user;
   const snd = p.music?.url;
-  return `<section class="reel" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''}>
+  // Landscape spins (and any spin on a wide screen) are shown whole on a blurred background instead of being cut off.
+  const wide = p.width && p.height && p.width / p.height > 0.8;
+  return `<section class="reel ${wide ? 'wide' : ''}" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''} ${p.thumb ? `style="--bgimg:url('${esc(p.thumb)}')"` : ''}>
     <video src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
     ${snd ? `<audio data-snd src="${esc(p.music.url)}" loop preload="none"></audio>` : ''}
     <div class="tap-hint">${ic('i-play')}</div>${ic('i-heart-f', 'pop')}<div class="shade"></div>
@@ -2031,7 +2033,7 @@ async function hqOverview(box) {
   $('#rn')?.addEventListener('click', async (e) => { e.target.disabled = true; e.target.textContent = '…'; await api('/api/admin/report-now', { method: 'POST' }); render(); });
   $('#hb')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/admin/hunt-bots', { method: 'POST' }); toast(t('hunt_done', r)); } catch (err) { toast(errText(err)); } b.disabled = false; });
   $('#offi')?.addEventListener('click', async () => { try { await api('/api/admin/official/use', { method: 'POST' }); await refreshMe(); toast(t('acc_switched', { u: 'kring' })); go('/u/kring'); render(); } catch (err) { toast(errText(err)); } });
-  $('#cu')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; try { const r = await api('/api/admin/curate', { method: 'POST' }); toast(r.ok ? t('curate_done', { u: r.by, t: r.title }) : t('curate_none')); } catch (err) { toast(errText(err)); } render(); });
+  $('#cu')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; try { const r = await api('/api/admin/curate', { method: 'POST', body: { count: 5 } }); toast(r.ok ? t('curate_done_n', { n: r.posted }) : t('curate_none')); } catch (err) { toast(errText(err)); } render(); });
 }
 function hqMedia(p) { if (!p) return ''; const src = p.isVideo ? p.thumb : p.media; return src ? `<a href="${p.isVideo ? esc(p.media) : '#/p/' + p.id}" target="${p.isVideo ? '_blank' : ''}"><img class="media-sm" src="${esc(src)}" alt=""></a>` : ''; }
 document.addEventListener('click', async (e) => { if (!e.target.closest('#scann')) return; e.target.closest('#scann').disabled = true; try { const r = await api('/api/admin/scan-names', { method: 'POST' }); toast(t('scan_done', { n: r.found })); render(); } catch (err) { toast(errText(err)); } });

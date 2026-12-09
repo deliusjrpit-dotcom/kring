@@ -357,3 +357,6 @@
 (function () { const I = window.KRING_I18N;
   Object.assign(I.en, { story_reply_ph: 'Reply to @{u}…', story_reply_sent: 'Sent!', stk_chain: 'You too?', chain_ph: 'e.g. Show your view right now', chain_count: '{n} joined', chain_join: 'Join in' });
   Object.assign(I.nl, { story_reply_ph: 'Reageer op @{u}…', story_reply_sent: 'Verstuurd!', stk_chain: 'Jij ook?', chain_ph: 'bijv. Laat je uitzicht van nu zien', chain_count: '{n} doen mee', chain_join: 'Doe mee' }); })();
+(function () { const I = window.KRING_I18N;
+  I.en.curate_now = 'Post 5 spins now'; I.nl.curate_now = 'Nu 5 spins plaatsen';
+  I.en.curate_done_n = '{n} new spins posted by the AI accounts'; I.nl.curate_done_n = '{n} nieuwe spins geplaatst door de AI-accounts'; })();

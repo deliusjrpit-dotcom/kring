@@ -2557,7 +2557,13 @@ admin.get('/stats', ownerOnly, (req, res) => {
 // Copyrighted videos (YouTube, TikTok, films, music videos) are never used. Every video is checked by AI Guardian first,
 // stored in the EU like everything else, and marked as posted by an AI account.
 const COMMONS = 'https://commons.wikimedia.org/w/api.php';
-const CURATE_CATS = ['Videos of cats', 'Videos of dogs', 'Videos of kittens', 'Videos of horses', 'Videos of goats', 'Videos of ducks', 'Videos of waterfalls', 'Time-lapse videos', 'Videos of fireworks', 'Videos of snow', 'Videos of trains', 'Videos of skateboarding', 'Videos of surfing', 'Videos of street performers', 'Videos of cooking', 'Videos of juggling', 'Drone videos', 'Videos of sunsets', 'Videos of rain', 'Home movies'];
+const CURATE_CATS = ['Videos of cats', 'Videos of dogs', 'Videos of kittens', 'Videos of horses', 'Videos of goats', 'Videos of ducks', 'Videos of waterfalls', 'Time-lapse videos', 'Videos of fireworks', 'Videos of snow', 'Videos of trains', 'Videos of skateboarding', 'Videos of surfing', 'Videos of street performers', 'Videos of cooking', 'Videos of juggling', 'Drone videos', 'Videos of sunsets', 'Videos of rain', 'Home movies',
+  'Aerial videos', 'Time-lapse videos of clouds', 'Time-lapse videos of cities', 'Videos of beaches', 'Videos of mountains', 'Videos of forests', 'Videos of rivers', 'Videos of lakes', 'Videos of the ocean', 'Videos of waves',
+  'Videos of birds in flight', 'Videos of butterflies', 'Videos of fish', 'Videos of cows', 'Videos of sheep', 'Videos of squirrels', 'Videos of rabbits', 'Videos of elephants', 'Videos of penguins', 'Videos of seals',
+  'Videos of Amsterdam', 'Videos of Paris', 'Videos of Berlin', 'Videos of London', 'Videos of Rome', 'Videos of Barcelona', 'Videos of Venice', 'Videos of Prague', 'Videos of Vienna', 'Videos of Lisbon',
+  'Videos of cycling', 'Videos of football', 'Videos of skiing', 'Videos of parkour', 'Videos of BMX', 'Videos of dance', 'Videos of concerts', 'Videos of festivals', 'Videos of carnivals', 'Videos of markets',
+  'Videos of trams', 'Videos of airplanes', 'Videos of ships', 'Videos of cars', 'Videos of motorcycles', 'Videos of rockets', 'Videos of lightning', 'Videos of volcanoes', 'Videos of auroras', 'Videos of night skies'];
+const BORING = /\b(test|demo|lecture|interview|screencast|screen ?recording|tutorial|slideshow|presentation|webinar|conference|speech|press|parliament|surgery|medical|animation of|diagram|simulation|chart|graph|map of|microscop|x-ray|ultrasound|scan)\b/i;
 const UA = { 'user-agent': 'KringCurator/1.0 (https://kring.kringapp.workers.dev; European social app) fetch-for-repost' };
 const FREE = /^(public domain|pd|cc0|cc by(-sa)? [0-9.]+( [a-z]{2,3})?|cc-by(-sa)?-[0-9.]+)$/i;
 const stripTags = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
@@ -2571,7 +2577,7 @@ async function getBytes(url, maxMb) {
 async function curateSpin({ force = false } = {}) {
   const ais = all('SELECT * FROM users WHERE is_ai = 1 AND (banned_until IS NULL OR banned_until < ?)', now());
   if (!ais.length) return { ok: false, why: 'no AI accounts' };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 7; attempt++) {
     const cat = CURATE_CATS[Math.floor(Math.random() * CURATE_CATS.length)];
     const q = `${COMMONS}?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=50&gcmsort=timestamp&gcmdir=${Math.random() < 0.5 ? 'asc' : 'desc'}&gcmtitle=${encodeURIComponent('Category:' + cat)}&prop=videoinfo&viprop=url|size|mime|derivatives|extmetadata&viurlwidth=640`;
     let pages = [];
@@ -2581,10 +2587,13 @@ async function curateSpin({ force = false } = {}) {
       const v = p.videoinfo?.[0]; if (!v) continue;
       const lic = stripTags(v.extmetadata?.LicenseShortName?.value);
       const dur = Number(v.duration) || 0;
-      if (!FREE.test(lic) || dur < 4 || dur > 60 || /^File:A-[A-Z]/.test(p.title)) continue; // skip science-paper clips
+      if (!FREE.test(lic) || dur < 5 || dur > 60 || /^File:A-[A-Z]/.test(p.title) || BORING.test(p.title)) continue; // skip science-paper clips and dull stuff
+      if (Math.max(Number(v.width) || 0, Number(v.height) || 0) < 1000) continue; // good quality only: the original must be at least ~720p
       if (get('SELECT 1 x FROM curated WHERE source = ?', 'commons:' + p.title)) continue;
       const der = v.derivatives || [];
-      const webm = der.find((d) => d.transcodekey === '480p.vp9.webm') || der.find((d) => d.transcodekey === '360p.vp9.webm') || der.find((d) => d.transcodekey === '240p.vp9.webm');
+      // Sharpest version that stays a reasonable size: 1080p for short clips, else 720p, else 480p.
+      const pick = (k) => der.find((d) => d.transcodekey === k);
+      const webm = (dur <= 25 && pick('1080p.vp9.webm')) || pick('720p.vp9.webm') || pick('480p.vp9.webm');
       const mov = der.find((d) => d.transcodekey === '360p.mpeg4.mov');
       if (!webm || !v.thumburl) continue;
       run('INSERT OR IGNORE INTO curated (source, created_at) VALUES (?, ?)', 'commons:' + p.title, now());
@@ -2593,7 +2602,9 @@ async function curateSpin({ force = false } = {}) {
       const title = p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ');
       const check = await guard.checkImages([thumbJ.bytes], title);
       if (check.verdict !== 'ok') { team.log('guardian', 'curator skipped a video', title, check.note); continue; }
-      const vid = await getBytes(webm.src, 25).catch(() => null); if (!vid || videoExt(vid.buffer) !== 'webm') continue;
+      let vid = await getBytes(webm.src, 40).catch(() => null);
+      if (!vid && webm.transcodekey !== '480p.vp9.webm' && pick('480p.vp9.webm')) vid = await getBytes(pick('480p.vp9.webm').src, 40).catch(() => null);
+      if (!vid || videoExt(vid.buffer) !== 'webm') continue;
       const alt = mov ? await getBytes(mov.src, 25).catch(() => null) : null;
       const artist = stripTags(v.extmetadata?.Artist?.value).slice(0, 60) || 'unknown';
       const credit = `${artist} · ${lic} · Wikimedia Commons`;
@@ -2614,7 +2625,12 @@ async function curateSpin({ force = false } = {}) {
   }
   return { ok: false, why: 'nothing suitable found this time' };
 }
-admin.post('/curate', ownerOnly, async (req, res) => res.json(await curateSpin({ force: true })));
+admin.post('/curate', ownerOnly, async (req, res) => {
+  const n = Math.max(1, Math.min(5, Number(req.body?.count) || 1)), out = [];
+  for (let i = 0; i < n; i++) out.push(await curateSpin({ force: true }).catch(() => ({ ok: false })));
+  const ok = out.filter((x) => x.ok);
+  res.json({ ok: ok.length > 0, posted: ok.length, by: ok[0]?.by, title: ok[0]?.title, items: ok.map((x) => ({ by: x.by, title: x.title })) });
+});
 // ---------- official @kring account ----------
 // Kring's own account for news and updates. Nobody else can take this name (see names.js). It has no password:
 // the owner opens it from Kring HQ ("Use the Kring account") and it then sits in their account switcher.
@@ -2821,10 +2837,11 @@ async function maintenance() {
   // Countdown stickers: tell everyone who asked for a reminder.
   for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
   await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
-  // AI accounts post a real spin about every 3 hours during the day (max 6 a day).
-  if (hour >= 9 && hour <= 22 && ENV.CURATOR !== 'off' && now() - Number(meta.get('curate_last') || 0) > 3 * 3600e3
-      && get('SELECT COUNT(*) n FROM curated WHERE post_id IS NOT NULL AND created_at > ?', now() - DAY).n < 6) {
-    meta.set('curate_last', now()); await curateSpin().catch((e) => team.log('curator', 'curator failed', '', String(e).slice(0, 120)));
+  // AI accounts post real spins every hour between 7:00 and 23:00 (2 per hour, max 30 a day).
+  if (hour >= 7 && hour <= 23 && ENV.CURATOR !== 'off' && now() - Number(meta.get('curate_last') || 0) > 50 * 60e3
+      && get("SELECT COUNT(*) n FROM curated WHERE post_id IS NOT NULL AND source LIKE 'commons:%' AND created_at > ?", now() - DAY).n < 30) {
+    meta.set('curate_last', now());
+    for (let i = 0; i < 2; i++) await curateSpin().catch((e) => team.log('curator', 'curator failed', '', String(e).slice(0, 120)));
   }
   // Nightly back-up (around 3–4 in the morning, or when the last one is over a day old).
   const last = get('SELECT created_at FROM backups ORDER BY id DESC LIMIT 1')?.created_at || 0;

@@ -233,7 +233,11 @@ textarea.input{min-height:96px;resize:vertical;line-height:1.4}
 @media (min-width:900px){.reels{left:var(--side);bottom:0}}
 .reel{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;display:grid;place-items:center;overflow:hidden}
 .reel video,.reel>img{width:100%;height:100%;object-fit:cover}
-@media (min-width:600px){.reel video,.reel>img{object-fit:contain}}
+@media (min-width:600px),(min-aspect-ratio:3/4){.reel video,.reel>img{object-fit:contain}}
+.reel.wide video,.reel.wide>img{object-fit:contain}
+.reel::before{content:'';position:absolute;inset:-40px;background:var(--bgimg) center/cover;filter:blur(28px) brightness(.55);z-index:0}
+.reel>video,.reel>img{position:relative;z-index:1}
+.reel .shade,.reel-info,.reel-actions,.reel .progress,.reel .tap-hint,.reel-ad{z-index:2}
 .reel .shade{position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,rgba(0,0,0,.65));pointer-events:none}
 .reel-info{position:absolute;left:14px;right:84px;bottom:18px;display:grid;gap:8px;text-shadow:0 1px 3px rgba(0,0,0,.5)}
 .reel-info .row .btn{min-height:30px;padding:0 12px;border:1.5px solid rgba(255,255,255,.85);background:transparent;color:#fff;font-size:13px;border-radius:9px}
