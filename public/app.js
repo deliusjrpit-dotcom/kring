@@ -2460,21 +2460,36 @@ const CAT_EMOJI = { music: '🎵', sport: '⚽', gaming: '🎮', travel: '✈️
 const evq = []; let evT = null;
 function track(kind, data) { evq.push({ kind, ...data }); clearTimeout(evT); evT = setTimeout(() => { const events = evq.splice(0); if (events.length && S.me) api('/api/events', { method: 'POST', body: { events } }).catch(() => {}); }, 2000); }
 addEventListener('hashchange', () => { const h = location.hash; let m; if ((m = h.match(/^#\/p\/(\d+)/))) track('open', { postId: Number(m[1]) }); });
-// ---------- hashtag suggestions while typing a caption ----------
-{ let tm = null;
+// ---------- @mentions and #hashtags while typing (captions, comments, messages, story replies, bio) ----------
+{ let tm = null; const FIELDS = '#cap, #ctext, #mt, #mvr, #bio';
+  const close = (el) => el?.closest('form, .field, .pad, .body')?.querySelector('.tag-sugg')?.remove();
   document.addEventListener('input', (e) => {
-    const ta = e.target; if (ta.id !== 'cap') return;
-    clearTimeout(tm); let box = ta.parentElement.querySelector('.tag-sugg');
-    const m = ta.value.slice(0, ta.selectionStart).match(/#([\p{L}\p{N}_]{1,40})$/u);
+    const ta = e.target; if (!ta.matches?.(FIELDS)) return;
+    clearTimeout(tm);
+    const upto = ta.value.slice(0, ta.selectionStart ?? ta.value.length);
+    const m = upto.match(/(^|[\s(])([@#])([\p{L}\p{N}_.]{1,30})$/u);
+    const host = ta.closest('form') || ta;
+    let box = host.parentElement.querySelector(':scope > .tag-sugg');
     if (!m) { box?.remove(); return; }
+    const [, , kind, q] = m;
     tm = setTimeout(async () => {
-      const { tags } = await api('/api/tags/search?q=' + encodeURIComponent(m[1])).catch(() => ({ tags: [] }));
-      if (!box) { box = document.createElement('div'); box.className = 'tag-sugg'; ta.after(box); }
-      if (!tags.length) { box.remove(); return; }
-      box.innerHTML = tags.slice(0, 8).map((x) => `<button type="button" class="chip" data-tg="${esc(x.tag)}">#${esc(x.tag)} <small>${nf(x.count)}</small></button>`).join('');
-      box.onclick = (ev) => { const b = ev.target.closest('[data-tg]'); if (!b) return; const pos = ta.selectionStart, before = ta.value.slice(0, pos).replace(/#[\p{L}\p{N}_]*$/u, '#' + b.dataset.tg + ' '); ta.value = before + ta.value.slice(pos); ta.focus(); ta.selectionStart = ta.selectionEnd = before.length; ta.dispatchEvent(new Event('input', { bubbles: true })); box.remove(); };
-    }, 200);
+      let items = [];
+      if (kind === '@') { const r = await api('/api/tag-search?q=' + encodeURIComponent(q)).catch(() => ({ users: [] })); items = r.users.filter((u) => u.canTag !== false).slice(0, 6).map((u) => ({ v: '@' + u.username, html: `${av(u, 26)}<span><b>${esc(u.displayName || u.username)}</b> <small>@${esc(u.username)}</small></span>` })); }
+      else { const r = await api('/api/tags/search?q=' + encodeURIComponent(q)).catch(() => ({ tags: [] })); items = r.tags.slice(0, 8).map((x) => ({ v: '#' + x.tag, html: `<span><b>#${esc(x.tag)}</b> <small>${nf(x.count)}</small></span>` })); }
+      if (!items.length) { box?.remove(); return; }
+      if (!box) { box = document.createElement('div'); box.className = 'tag-sugg' + (host.tagName === 'FORM' ? ' above' : ''); host.before(box); }
+      box.innerHTML = items.map((x, k) => `<button type="button" class="sugg-i" data-k="${k}">${x.html}</button>`).join('');
+      box.onmousedown = (ev) => ev.preventDefault(); // keep the keyboard open
+      box.onclick = (ev) => {
+        const b = ev.target.closest('[data-k]'); if (!b) return;
+        const pos = ta.selectionStart ?? ta.value.length, val = items[Number(b.dataset.k)].v;
+        const before = ta.value.slice(0, pos).replace(/[@#][\p{L}\p{N}_.]*$/u, val + ' ');
+        ta.value = before + ta.value.slice(pos); ta.focus(); try { ta.selectionStart = ta.selectionEnd = before.length; } catch {}
+        box.remove();
+      };
+    }, 180);
   });
+  document.addEventListener('focusout', (e) => { if (e.target.matches?.(FIELDS)) setTimeout(() => { const h = e.target.closest('form') || e.target; h.parentElement?.querySelector(':scope > .tag-sugg')?.remove(); }, 250); });
 }
 // ---------- phone notifications ----------
 // Notifications are on by default: right after the first tap in the app we ask the browser once (it requires a tap).

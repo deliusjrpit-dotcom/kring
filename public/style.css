@@ -739,3 +739,8 @@ a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
 .vw-icons { display: flex; align-items: center; gap: 8px; color: var(--mut); } .vw-icons svg { width: 18px; height: 18px; }
 .vw-heart { color: #ff3d5a; } .vw-heart svg { fill: currentColor; }
 .vw-answer { display: block; margin-top: 4px; padding: 8px 10px; background: var(--bg2); border-radius: 12px; font-size: 14px; white-space: normal; }
+.tag-sugg { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; padding: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.12); max-height: 240px; overflow-y: auto; }
+.tag-sugg.above { margin: 0 12px 6px; }
+.sugg-i { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; background: none; border-radius: 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.sugg-i:hover { background: var(--bg2); } .sugg-i small { color: var(--mut); }
+.mv-reply .tag-sugg { background: #1b1b1f; border-color: #333; color: #fff; } .mv-reply .sugg-i { color: #fff; }
