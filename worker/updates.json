@@ -123,5 +123,35 @@
         "nl": "Feeds laden ongeveer 5x sneller"
       }
     ]
+  },
+  {
+    "id": "2026-12-09d",
+    "date": "9 December 2026",
+    "title": {
+      "en": "Story insights",
+      "nl": "Story-inzichten"
+    },
+    "items": [
+      {
+        "emoji": "👀",
+        "en": "See who viewed, liked and replied to your story",
+        "nl": "Zie wie je story bekeek, likete en reageerde"
+      },
+      {
+        "emoji": "🔎",
+        "en": "Search your viewers",
+        "nl": "Zoek in je kijkers"
+      },
+      {
+        "emoji": "❓",
+        "en": "Answers to your question sticker in one place",
+        "nl": "Antwoorden op je vraagsticker op één plek"
+      },
+      {
+        "emoji": "🛠️",
+        "en": "Lots of small fixes and a cleaner look",
+        "nl": "Veel kleine fixes en een strakker uiterlijk"
+      }
+    ]
   }
 ]

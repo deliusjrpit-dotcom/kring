@@ -770,13 +770,34 @@ function showMoment() {
     }
     else if (e.target.closest('[data-slide]')) { e.stopPropagation(); clearTimeout(mv.timer); }
     else if (e.target.closest('a.stk')) { closeViewer(); }
-    else if (k === 'viewers') { clearTimeout(mv.timer); try { const { viewers } = await api(`/api/posts/${p.id}/viewers`); const hasAsk = (p.stickers || []).some((x) => x.type === 'ask'); const answers = hasAsk ? (await api(`/api/posts/${p.id}/answers`).catch(() => ({ answers: [] }))).answers : [];
-      openSheet(`${hasAsk ? `<h3>${t('ask_answers', { n: answers.length })}</h3><div class="list">${answers.map((a) => `<a class="li" href="#/u/${esc(a.user.username)}">${av(a.user, 36)}<div class="t">${nameTag(a.user)}<small style="white-space:normal">${esc(a.text)}</small></div></a>`).join('') || `<p class="muted pad">${t('ask_none')}</p>`}</div>` : ''}<h3>${t('viewers')} (${viewers.length})</h3><div class="list">${viewers.map((u) => `<a class="li" href="#/u/${esc(u.username)}" data-a="user" data-u="${esc(u.username)}">${av(u, 36)}<div class="t">${nameTag(u)}<small>${esc(ago(u.at))}${u.screenshot ? ' · 📸 ' + t('took_screenshot') : ''}</small></div></a>`).join('') || `<p class="muted pad">${t('no_viewers')}</p>`}</div>`, { onClose: () => showMoment() }); } catch {} }
+    else if (k === 'viewers') { mv.pause?.(); clearTimeout(mv.timer); storyInsights(p, () => { mv.resume?.(); }); }
     else if (k === 'like') { e.stopPropagation(); const b = e.target.closest('[data-mv=like]'); const on = !p.liked; p.liked = on; b.classList.toggle('on', on); try { await api(`/api/posts/${p.id}/like`, { method: on ? 'POST' : 'DELETE' }); } catch {} }
     else if (e.target.closest('[data-chain]')) { e.stopPropagation(); clearTimeout(mv.timer); const st = (p.stickers || []).find((x) => x.type === 'chain'); closeViewer(); S.chainDraft = { q: st.q, root: st.root || p.id }; go('/create?moment=1'); }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a') && !mv.held && !e.target.closest('.mv-reply')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
+}
+// Story insights: who viewed it, likes, replies, answers – a bottom panel like the big apps.
+async function storyInsights(p, onClose) {
+  let d; try { d = await api(`/api/posts/${p.id}/viewers`); } catch (err) { toast(errText(err)); onClose?.(); return; }
+  const hasAsk = (p.stickers || []).some((x) => x.type === 'ask');
+  const answers = hasAsk ? (await api(`/api/posts/${p.id}/answers`).catch(() => ({ answers: [] }))).answers : [];
+  let tab = 'views', q = '';
+  const row = (u) => `<a class="vw-row" href="#/u/${esc(u.username)}">${av(u, 44)}<span class="grow"><b>${esc(u.displayName || u.username)}</b>${u.verified ? ic('i-check', 'vb') : ''}<small>@${esc(u.username)}${u.reply ? ' · ' + esc(u.reply.slice(0, 40)) : ''}</small></span>
+    <span class="vw-icons">${u.screenshot ? `<span title="${t('took_screenshot')}">📸</span>` : ''}${u.voted ? `<span title="${t('voted')}">${ic('i-poll')}</span>` : ''}${u.reply ? `<span title="${t('replied')}">${ic('i-send')}</span>` : ''}${u.liked ? `<span class="vw-heart" title="${t('like')}">${ic('i-heart')}</span>` : ''}</span></a>`;
+  const body = () => {
+    if (tab === 'answers') return answers.length ? answers.map((a) => `<a class="vw-row" href="#/u/${esc(a.user.username)}">${av(a.user, 44)}<span class="grow"><b>${esc(a.user.displayName || a.user.username)}</b><span class="vw-answer">${esc(a.text)}</span></span></a>`).join('') : `<p class="muted center pad">${t('ask_none')}</p>`;
+    const list = d.viewers.filter((u) => (tab === 'likes' ? u.liked : true) && (!q || (u.username + ' ' + (u.displayName || '')).toLowerCase().includes(q)));
+    return list.length ? list.map(row).join('') : `<p class="muted center pad">${t(tab === 'likes' ? 'no_likes_yet' : 'no_viewers')}</p>`;
+  };
+  const b = openSheet(`<div class="vw"><div class="vw-thumb">${p.isVideo ? `<video src="${esc(vsrc(p))}" muted playsinline></video>` : `<img src="${esc(p.media)}" alt="">`}</div>
+    <div class="vw-stats"><div><b>${nf(d.total)}</b><small>${t('viewers')}</small></div><div><b>${nf(d.likes)}</b><small>${t('likes_word')}</small></div><div><b>${nf(d.replies)}</b><small>${t('replies_word')}</small></div>${d.screenshots ? `<div><b>${nf(d.screenshots)}</b><small>📸</small></div>` : ''}</div>
+    <div class="seg vw-tabs"><button data-vt="views" class="on">${ic('i-eye')} ${nf(d.total)}</button><button data-vt="likes">${ic('i-heart')} ${nf(d.likes)}</button>${hasAsk ? `<button data-vt="answers">${ic('i-send')} ${nf(answers.length)}</button>` : ''}</div>
+    <input class="input vw-search" id="vwq" placeholder="${t('search_people')}" autocomplete="off">
+    <div class="vw-list" id="vwl">${body()}</div></div>`, { onClose });
+  b.querySelector('.vw-tabs').onclick = (e) => { const x = e.target.closest('[data-vt]'); if (!x) return; tab = x.dataset.vt; b.querySelectorAll('[data-vt]').forEach((y) => y.classList.toggle('on', y === x)); b.querySelector('#vwq').hidden = tab === 'answers'; b.querySelector('#vwl').innerHTML = body(); };
+  b.querySelector('#vwq').oninput = (e) => { q = e.target.value.trim().toLowerCase(); b.querySelector('#vwl').innerHTML = body(); };
+  b.querySelector('#vwl').onclick = (e) => { if (e.target.closest('a')) { closeSheet(); closeViewer(); } };
 }
 function stepMoment(d) {
   if (!mv) return;
@@ -1504,7 +1525,7 @@ function appealSheet(type, id) {
 route(/^\/messages$/, async () => {
   shell(topbar(t('messages'), { right: `<button class="ib" id="newdm" aria-label="${t('new_message')}">${ic('i-plus')}</button>` }) + '<div id="mv"><div class="spin"></div></div>');
   const { conversations } = await api('/api/conversations');
-  $('#mv').innerHTML = conversations.length ? `<div class="list">${conversations.map((c) => `<a class="li ${c.unread ? 'unread' : ''}" href="#/messages/${c.user.id}">${av(c.user, 52)}<div class="t">${nameTag(c.user)}<small>${c.lastMine ? t('you') + ': ' : ''}${esc(c.last)} · ${esc(ago(c.at))}</small></div>${c.unread ? '<span class="dot" style="position:static"></span>' : ''}</a>`).join('')}</div>`
+  $('#mv').innerHTML = conversations.length ? `<div class="list">${conversations.map((c) => `<a class="li ${c.unread ? 'unread' : ''}" href="#/messages/${c.user.id}">${av(c.user, 52)}<div class="t">${nameTag(c.user)}<small>${c.lastMine ? t('you') + ': ' : ''}${esc(c.last)} · ${esc(ago(c.at))}</small></div>${c.unread ? `<span class="dot" style="position:static">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</a>`).join('')}</div>`
     : empty('i-send', t('no_messages'), t('no_messages_text'));
   $('#newdm').onclick = () => {
     openSheet(`<h3>${t('new_message')}</h3><div class="body"><input class="input" id="dq" type="search" placeholder="${t('search')}" autofocus></div><div class="list" id="dr"></div>`);
@@ -2225,7 +2246,7 @@ async function hqAlgo(box) {
     <div class="card"><label class="row" style="gap:10px;align-items:center"><span class="grow"><b>${t('algo_auto')}</b><br><small class="muted">${t('algo_auto_text')}</small></span><span class="switch"><input type="checkbox" id="abauto" ${d.auto ? 'checked' : ''}><i></i></span></label>
       ${hist ? `<h4 style="margin:14px 0 4px">${t('algo_history')}</h4>${hist}` : ''}</div>
     <div class="card"><h4>${ic('i-star')} ${t('algo_title')}</h4><p class="small" style="margin-top:0">${t('algo_text')}</p>
-      <div class="ab-chart">${bars}</div><p class="hint"><span class="dot lk"></span> ${t('algo_like')} &nbsp; <span class="dot sk"></span> ${t('algo_skip')}</p></div>
+      <div class="ab-chart">${bars}</div><p class="hint"><span class="lg-dot lk"></span> ${t('algo_like')} &nbsp; <span class="lg-dot sk"></span> ${t('algo_skip')}</p></div>
     <div class="card"><h4>${t(B ? 'algo_ab_running' : 'algo_ab_none')}</h4>${B ? `<p class="small muted">${t('algo_ab_since', { d: new Date(d.since).toLocaleDateString(S.lang) })}</p>` : ''}
       <table class="ab-table"><tr><th></th><th>A ${t('algo_current')}</th>${B ? `<th>B ${t('algo_test')}</th>` : ''}</tr>
       ${rows.map(([k, l]) => `<tr><td>${t(l)}</td><td>${fmt(k, d.A?.[k])}</td>${B ? `<td class="${better(k, d.A?.[k], d.B?.[k])}">${fmt(k, d.B?.[k])}</td>` : ''}</tr>`).join('')}</table>

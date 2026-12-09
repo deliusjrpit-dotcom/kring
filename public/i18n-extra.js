@@ -378,3 +378,6 @@
 (function () { const I = window.KRING_I18N;
   Object.assign(I.en, { algo_auto: 'Tune automatically', algo_auto_text: 'Every day AI Analyst tries a small change on half of the users. After at least 5 days and 300 views per group it keeps the change only if people clearly like more and skip less; otherwise it goes back. Then it tries the next one.', algo_history: 'Earlier tests', algo_kept: 'kept', algo_dropped: 'dropped' });
   Object.assign(I.nl, { algo_auto: 'Automatisch bijstellen', algo_auto_text: 'Elke dag probeert AI Analyst een kleine aanpassing bij de helft van de gebruikers. Na minstens 5 dagen en 300 weergaven per groep houdt hij de aanpassing alleen als mensen duidelijk meer liken en minder wegswipen; anders gaat hij terug. Daarna probeert hij de volgende.', algo_history: 'Eerdere tests', algo_kept: 'gehouden', algo_dropped: 'teruggedraaid' }); })();
+(function () { const I = window.KRING_I18N;
+  Object.assign(I.en, { voted: 'Voted', replied: 'Replied', likes_word: 'Likes', replies_word: 'Replies', no_likes_yet: 'No likes yet.' });
+  Object.assign(I.nl, { voted: 'Gestemd', replied: 'Gereageerd', likes_word: 'Likes', replies_word: 'Reacties', no_likes_yet: 'Nog geen likes.' }); })();

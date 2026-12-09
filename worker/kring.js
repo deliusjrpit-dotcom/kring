@@ -1070,7 +1070,15 @@ app.get('/api/posts/:id/answers', auth, (req, res) => {
 app.get('/api/posts/:id/viewers', auth, (req, res) => {
   const p = get('SELECT * FROM posts WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id);
   if (!p) return fail(res, 404, 'not_found');
-  res.json({ viewers: all('SELECT u.*, v.at, v.screenshot FROM story_views v JOIN users u ON u.id = v.user_id WHERE v.post_id = ? ORDER BY v.at DESC LIMIT 500', p.id).map((u) => ({ ...userOut(u), at: u.at, screenshot: !!u.screenshot })) });
+  // Who saw it, and what they did: liked, reacted/replied (messages with this story), voted, answered, took a screenshot.
+  const liked = new Set(all('SELECT user_id FROM likes WHERE post_id = ?', p.id).map((r) => r.user_id));
+  const replies = new Map(); for (const m of all('SELECT from_id, text FROM messages WHERE post_id = ? AND to_id = ? ORDER BY id', p.id, req.user.id)) replies.set(m.from_id, m.text);
+  const voted = new Set([...all('SELECT user_id FROM poll_votes WHERE post_id = ?', p.id), ...all('SELECT user_id FROM slider_votes WHERE post_id = ?', p.id)].map((r) => r.user_id));
+  const viewers = all('SELECT u.*, v.at, v.screenshot FROM story_views v JOIN users u ON u.id = v.user_id WHERE v.post_id = ? ORDER BY v.at DESC LIMIT 500', p.id)
+    .map((u) => ({ ...userOut(u), at: u.at, screenshot: !!u.screenshot, liked: liked.has(u.id), reply: replies.get(u.id) || null, voted: voted.has(u.id), follows: follows(u.id, req.user.id) }));
+  // People who interacted first (like Instagram), then the rest, newest first.
+  viewers.sort((x, y) => (Number(!!(y.liked || y.reply)) - Number(!!(x.liked || x.reply))) || y.at - x.at);
+  res.json({ viewers, total: viewers.length, likes: liked.size, replies: replies.size, screenshots: viewers.filter((v) => v.screenshot).length });
 });
 // Screenshot alerts: only possible where the device tells us (computer keyboards); phones don't tell websites.
 app.post('/api/posts/:id/screenshot', auth, (req, res) => {
