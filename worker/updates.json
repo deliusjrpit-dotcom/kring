@@ -178,5 +178,30 @@
     "nl": "Uitdaging van de dag – doe mee met één tik"
    }
   ]
+ },
+ {
+  "id": "2026-12-09f",
+  "date": "9 December 2026",
+  "title": {
+   "en": "Smoother stories",
+   "nl": "Soepelere stories"
+  },
+  "items": [
+   {
+    "emoji": "✍️",
+    "en": "New text editor: 7 fonts, colours, backgrounds and sizes",
+    "nl": "Nieuwe teksteditor: 7 lettertypes, kleuren, achtergronden en groottes"
+   },
+   {
+    "emoji": "🔊",
+    "en": "Stories and spins now play with sound",
+    "nl": "Stories en spins spelen nu met geluid"
+   },
+   {
+    "emoji": "⚡",
+    "en": "Live updates, pull to refresh and a smoother app",
+    "nl": "Live updates, omlaag trekken om te verversen en een soepelere app"
+   }
+  ]
  }
 ]

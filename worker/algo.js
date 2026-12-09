@@ -100,9 +100,9 @@ let QC = null, TOPICS = new Map();
 function loadTopics(ids, into = new Map()) {
   for (let i = 0; i < ids.length; i += 400) {
     const part = ids.slice(i, i + 400); if (!part.length) continue;
-    for (const r of all(`SELECT post_id, category, topics FROM content_index WHERE post_id IN (${part.map(() => '?').join(',')})`, ...part)) {
+    for (const r of all(`SELECT post_id, category, topics, fun FROM content_index WHERE post_id IN (${part.map((x) => Number(x) || 0).join(',')})`)) { // inlined: the database allows only 100 '?' per query
       let t = []; try { t = JSON.parse(r.topics || '[]'); } catch {}
-      into.set(r.post_id, { cat: r.category, topics: t.slice(0, 8) });
+      into.set(r.post_id, { cat: r.category, topics: t.slice(0, 8), fun: r.fun });
     }
   }
   return into;
@@ -110,12 +110,12 @@ function loadTopics(ids, into = new Map()) {
 function loadCounts(ids) {
   if (!ids.length) { QC = new Map(); return; }
   const m = new Map(ids.map((id) => [id, { likes: 0, comments: 0, saves: 0, reposts: 0, n: 0, c: 0 }]));
-  const inq = ids.map(() => '?').join(',');
-  for (const r of all(`SELECT post_id id, COUNT(*) n FROM likes WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).likes = r.n;
-  for (const r of all(`SELECT post_id id, COUNT(*) n FROM comments WHERE status = 'visible' AND post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).comments = r.n;
-  for (const r of all(`SELECT post_id id, COUNT(*) n FROM saves WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).saves = r.n;
-  for (const r of all(`SELECT post_id id, COUNT(*) n FROM reposts WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).reposts = r.n;
-  for (const r of all(`SELECT post_id id, COUNT(*) n, SUM(completed) c FROM views WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) { const x = m.get(r.id); x.n = r.n; x.c = r.c || 0; }
+  const inq = ids.map((x) => Number(x) || 0).join(','); // inlined numbers: the database allows only 100 '?' per query
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM likes WHERE post_id IN (${inq}) GROUP BY post_id`)) m.get(r.id).likes = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM comments WHERE status = 'visible' AND post_id IN (${inq}) GROUP BY post_id`)) m.get(r.id).comments = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM saves WHERE post_id IN (${inq}) GROUP BY post_id`)) m.get(r.id).saves = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM reposts WHERE post_id IN (${inq}) GROUP BY post_id`)) m.get(r.id).reposts = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n, SUM(completed) c FROM views WHERE post_id IN (${inq}) GROUP BY post_id`)) { const x = m.get(r.id); x.n = r.n; x.c = r.c || 0; }
   QC = m;
 }
 function quality(p) {
@@ -156,7 +156,8 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   // Politics: political posts and posts by political accounts are shown, but never boosted – not by likes,
   // closeness, interests or how well they do. They get the same neutral score for everyone (only freshness counts).
   if (p.political || POLITICAL?.has(p.user_id)) return 0.6 * fresh * seenPenalty * own * (0.9 + Math.random() * 0.2);
-  const s = (0.35 + topic * (W.topic ?? 1.8) + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
+  const funF = ci?.fun ? 0.7 + ci.fun * 0.06 : 1; // AI fun score: dull posts sink a bit, great ones rise
+  const s = funF * (0.35 + topic * (W.topic ?? 1.8) + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
   return s * (0.9 + Math.random() * 0.2); // a little randomness keeps the feed alive
 }
 

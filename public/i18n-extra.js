@@ -403,3 +403,7 @@
     ar_s_views: 'Gezien', ar_s_completed: 'Helemaal gekeken', ar_s_rewatches: 'Opnieuw gekeken', ar_s_likes: 'Likes', ar_s_saves: 'Opgeslagen', ar_s_comments: 'Reacties', ar_s_shares: 'Gedeeld', ar_s_profileVisits: 'Profielbezoeken', ar_s_skips: 'Overgeslagen', ar_s_watchMinutes: 'Minuten gekeken',
     ar_completion: 'Helemaal gekeken', ar_skiprate: 'Overgeslagen', ar_video: 'Aandeel spins', ar_hours: 'Wanneer deze persoon kijkt (laatste 30 dagen)', ar_set_chrono: 'Chronologische feed aan', ar_set_hideai: 'Verbergt AI-posts', ar_set_lesspol: 'Minder politiek', ar_set_reset: 'Algoritme gereset op {d}',
     ar_note: 'Scores zijn relatief (100 = sterkst). Alleen gebaseerd op wat de persoon op Kring deed; van politieke posts wordt nooit geleerd. Bekijken wordt gelogd.' }); })();
+
+(function () { const I = window.KRING_I18N;
+  Object.assign(I.en, { txt_align: 'Alignment', txt_bg: 'Background', txt_size: 'Text size', font_classic: 'Classic', font_modern: 'Modern', font_neon: 'Neon', font_type: 'Typewriter', font_serif: 'Elegant', font_strong: 'Strong', font_hand: 'Handwritten', new_posts: 'New posts' });
+  Object.assign(I.nl, { txt_align: 'Uitlijning', txt_bg: 'Achtergrond', txt_size: 'Tekstgrootte', font_classic: 'Klassiek', font_modern: 'Modern', font_neon: 'Neon', font_type: 'Typemachine', font_serif: 'Sierlijk', font_strong: 'Krachtig', font_hand: 'Handschrift', new_posts: 'Nieuwe posts' }); })();

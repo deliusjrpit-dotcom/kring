@@ -226,7 +226,8 @@ function canTag(tagger, target) {
   return true;
 }
 const STICKERS = ['chain', 'post', 'location', 'weather', 'time', 'mention', 'hashtag', 'text', 'poll', 'emoji', 'ask', 'slider', 'countdown', 'draw'];
-const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
+const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ff7a1a', '#ffd60a', '#22c55e', '#14d9c4', '#1d9bf0', '#5b5bff', '#a855f7', '#f472b6', '#8a5a3c', '#ffb02e'];
+const TXT_FONTS = ['classic', 'modern', 'neon', 'type', 'serif', 'strong', 'hand'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
 function cleanStickers(raw, user) {
   let list; try { list = JSON.parse(raw || '[]'); } catch { return { list: [] }; }
@@ -238,7 +239,8 @@ function cleanStickers(raw, user) {
     if (s.type === 'location') { o.text = clean(s.text, 60); if (!o.text) continue; o.country = COUNTRY_CODES.has(String(s.country || '').toLowerCase()) ? String(s.country).toLowerCase() : null; }
     if (s.type === 'weather') { o.temp = Math.round(num(s.temp, -60, 60, 0)); o.code = Math.round(num(s.code, 0, 99, 0)); o.place = clean(s.place, 40); }
     if (s.type === 'time') o.text = clean(s.text, 20);
-    if (s.type === 'text' || s.type === 'emoji') { o.text = clean(s.text, 80); if (!o.text) continue; }
+    if (s.type === 'text' || s.type === 'emoji') { o.text = clean(s.text, s.type === 'text' ? 200 : 80); if (!o.text) continue; }
+    if (s.type === 'text' && TXT_FONTS.includes(s.font)) { o.font = s.font; o.bg = [0, 1, 2].includes(Number(s.bg)) ? Number(s.bg) : 0; o.align = ['l', 'c', 'r'].includes(s.align) ? s.align : 'c'; }
     if (s.type === 'hashtag') { o.text = clean(s.text, 40).replace(/^#*/, '').replace(/[^\p{L}\p{N}_]/gu, ''); if (!o.text) continue; }
     if (s.type === 'mention') {
       const u = get('SELECT * FROM users WHERE username = ?', clean(s.text, 30).replace(/^@/, '').toLowerCase());
@@ -2854,7 +2856,7 @@ async function curateSpin({ force = false } = {}) {
       run('UPDATE curated SET post_id = ? WHERE source = ?', Number(id), 'commons:' + p.title);
       // File it right away; anything that is not fun for young people (news, war, politics…) is taken down again.
       const ci = await classifyPost(get('SELECT * FROM posts WHERE id = ?', Number(id))).catch(() => null);
-      if (ci && !ci.youth_ok) { run('DELETE FROM posts WHERE id = ?', Number(id)); media.remove(ENV, mediaName, thumbName, ...(altName ? [altName] : [])); team.log('curator', 'curator dropped an unsuitable video', title, ci.description); continue; }
+      if (ci && (!ci.youth_ok || (ci.fun && ci.fun < 6))) { run('DELETE FROM posts WHERE id = ?', Number(id)); media.remove(ENV, mediaName, thumbName, ...(altName ? [altName] : [])); team.log('curator', 'curator dropped an unsuitable video', title, ci.description); continue; }
       team.log('curator', 'AI account posted a spin', '@' + who.username, `${title} (${credit})`);
       return { ok: true, postId: Number(id), title, credit, by: who.username };
     }
@@ -2960,7 +2962,8 @@ async function classifyPost(p) {
   if (name) { try { const r = await media.serve(ENV, name, new Request('https://m/')); if (r.ok) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length < 1.5e6) img = b; } } catch {} }
   const prompt = `You file posts for the recommendation system of the social app Kring. Look at the ${p.is_video ? 'video cover' : 'photo'}${img ? '' : ' (not available)'} and the caption.
 Caption: «${String(p.caption || '').slice(0, 600)}»${p.credit ? `\nSource: ${p.credit}` : ''}
-Answer ONLY JSON: {"category":"one of ${CAT_KEYS.join('|')}|other","topics":["3 to 6 lowercase English topics, most specific first, e.g. piano, classical music, music performance"],"description":"one short neutral English sentence about what is shown","youth_ok":true|false}
+Answer ONLY JSON: {"category":"one of ${CAT_KEYS.join('|')}|other","topics":["3 to 6 lowercase English topics, most specific first, e.g. piano, classical music, music performance"],"description":"one short neutral English sentence about what is shown","youth_ok":true|false,"fun":1-10}
+fun = how fun, surprising, beautiful or satisfying this is for teenagers scrolling short videos (10 = they would share it; 1 = dull: empty rooms, meetings, documents, static shots where nothing happens).
 youth_ok=false for war, weapons, violence, accidents, gore, sexual content, drugs, political figures or news about conflicts. Never name or guess who a person is.`;
   try {
     const content = [{ type: 'text', text: prompt }, ...(img ? [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64of(img) } }] : [])];
@@ -2969,23 +2972,25 @@ youth_ok=false for war, weapons, violence, accidents, gore, sexual content, drug
     const cat = CAT_KEYS.includes(j.category) ? j.category : null;
     const topics = [...new Set((Array.isArray(j.topics) ? j.topics : []).map((t) => String(t).toLowerCase().replace(/[^a-z0-9 &'-]/g, '').trim().slice(0, 40)).filter((t) => t.length > 1))].slice(0, 6);
     if (!topics.length && !cat) return null;
-    const row = { category: cat, topics, description: String(j.description || '').slice(0, 200), youth_ok: j.youth_ok === false ? 0 : 1 };
-    run('INSERT OR REPLACE INTO content_index (post_id, category, topics, description, youth_ok, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', p.id, row.category, JSON.stringify(topics), row.description, row.youth_ok, 'vision', now());
+    const fun = Math.max(1, Math.min(10, Math.round(Number(j.fun) || 0))) || null;
+    const row = { category: cat, topics, description: String(j.description || '').slice(0, 200), youth_ok: j.youth_ok === false ? 0 : 1, fun };
+    run('INSERT OR REPLACE INTO content_index (post_id, category, topics, description, youth_ok, fun, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', p.id, row.category, JSON.stringify(topics), row.description, row.youth_ok, fun, 'vision', now());
     return row;
   } catch { return null; }
 }
 // Every hour: file posts that are not in the index yet (newest first).
 async function indexContent(max = 40) {
-  const rows = all(`SELECT p.* FROM posts p LEFT JOIN content_index c ON c.post_id = p.id WHERE c.post_id IS NULL AND p.status = 'ready' AND p.kind IN ('photo','reel') ORDER BY p.id DESC LIMIT ?`, max);
+  // New posts first; then the AI accounts' videos that were filed before the fun score existed.
+  const rows = all(`SELECT p.* FROM posts p LEFT JOIN content_index c ON c.post_id = p.id WHERE (c.post_id IS NULL OR (c.fun IS NULL AND p.id IN (SELECT post_id FROM curated WHERE post_id IS NOT NULL))) AND p.status = 'ready' AND p.kind IN ('photo','reel') ORDER BY c.post_id IS NOT NULL, p.id DESC LIMIT ?`, max);
   let n = 0;
   for (const p of rows) {
     const ci = await classifyPost(p); if (!ci) continue; n++;
     // Videos the AI accounts picked that turn out not to be fun for young people are taken down.
-    if (!ci.youth_ok && get('SELECT 1 x FROM curated WHERE post_id = ?', p.id)) { run('DELETE FROM posts WHERE id = ?', p.id); media.remove(ENV, ...[p.media, p.thumb, p.media_alt].filter(Boolean)); team.log('curator', 'took down an unsuitable AI video', '#' + p.id, ci.description); }
+    if ((!ci.youth_ok || (ci.fun && ci.fun < 5)) && get("SELECT 1 x FROM curated WHERE post_id = ? AND source LIKE 'commons:%'", p.id)) { run('DELETE FROM posts WHERE id = ?', p.id); media.remove(ENV, ...[p.media, p.thumb, p.media_alt].filter(Boolean)); team.log('curator', 'took down an unsuitable AI video', '#' + p.id, ci.description); }
   }
   return n;
 }
-admin.get('/content-index', ownerOnly, (req, res) => {
+admin.get('/content-index', ownerOnly, (req, res) => { // eslint-disable-line
   const total = get("SELECT COUNT(*) n FROM posts WHERE status = 'ready' AND kind IN ('photo','reel')").n, done = get('SELECT COUNT(*) n FROM content_index').n;
   res.json({ total, done, cats: all('SELECT category c, COUNT(*) n FROM content_index GROUP BY category ORDER BY n DESC'), recent: all('SELECT c.* FROM content_index c ORDER BY c.created_at DESC LIMIT 30').map((r) => ({ postId: r.post_id, category: r.category, topics: JSON.parse(r.topics), description: r.description, youthOk: !!r.youth_ok })) });
 });

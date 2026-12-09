@@ -6,7 +6,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ic = (id, cls = 'i') => `<svg class="${cls}" aria-hidden="true"><use href="#${id}"/></svg>`;
-const S = { me: null, config: null, badges: {}, muted: true, lang: 'en', countries: [], cleanup: null, route: '' };
+const S = { me: null, config: null, badges: {}, muted: true, storyMuted: (() => { try { return localStorage.getItem('kring-story-muted') === '1'; } catch { return false; } })(), lang: 'en', countries: [], cleanup: null, route: '' };
 const LS = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 // ---------------------------------------------------------------- i18n
@@ -250,7 +250,7 @@ document.addEventListener('click', async (e) => {
     case 'media': {
       const now = Date.now(), k = 'm' + id;
       if (lastTap.k === k && now - lastTap.t < 320) { lastTap = { k: null, t: 0 }; heartPop(el); likeOnly(id); }
-      else { lastTap = { k, t: now }; const v = el.querySelector('video'); if (v) setTimeout(() => { if (lastTap.k === k) { S.muted = !S.muted; feedAudio.muted = S.muted; if (!S.muted && S.audioPost) feedAudio.play().catch(() => {}); $$('video[data-feed]').forEach((x) => { x.muted = S.muted; }); $$('.snd use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); } }, 330); }
+      else { lastTap = { k, t: now }; const v = el.querySelector('video'); if (v) setTimeout(() => { if (lastTap.k === k) { S.muted = !S.muted; try { localStorage.setItem('kring-muted', S.muted ? '1' : '0'); } catch {} feedAudio.muted = S.muted; if (!S.muted && S.audioPost) feedAudio.play().catch(() => {}); $$('video[data-feed]').forEach((x) => { x.muted = S.muted; }); $$('.snd use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); } }, 330); }
       break;
     }
     case 'moments': openMoments(Number(el.dataset.uid)); break;
@@ -518,6 +518,8 @@ async function openComments(id) {
 const feedAudio = new Audio(); feedAudio.loop = true;
 addEventListener('pointerdown', () => {
   if (S.muted === undefined || S.autoSound !== false) { S.soundUnlocked = true; }
+  let pref = null; try { pref = localStorage.getItem('kring-muted'); } catch {}
+  if (pref !== '1' && S.muted) { S.muted = false; $$('video[data-feed]').forEach((x) => { x.muted = false; }); $$('.snd use, [data-r=mute] use').forEach((u) => u.setAttribute('href', '#i-sound')); $$('.reel').forEach((r) => { if (!r.querySelector('video')?.paused) reelSound(r, true); }); }
   // Browsers block sound until the first tap: start the music of the post that is already on screen.
   setTimeout(() => { if (S.audioPost?.isConnected && feedAudio.paused && !S.muted && feedAudio.src) feedAudio.play().catch(() => {}); const sa = document.querySelector('.mv-music audio'); if (sa && sa.paused && !S.muted) sa.play().catch(() => {}); }, 50);
 }, { once: true });
@@ -545,6 +547,17 @@ function countdown(ts) {
   const d = Math.floor(s / 86400); s %= 86400; const h = Math.floor(s / 3600); s %= 3600; const m = Math.floor(s / 60); s %= 60;
   return `${d}d ${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
+// Pull down at the top of a page to refresh (phones).
+function pullToRefresh() {
+  let y0 = null, d = 0; const ind = document.createElement('div'); ind.className = 'ptr'; ind.innerHTML = '<span></span>'; document.body.appendChild(ind);
+  const ts = (e) => { y0 = scrollY <= 0 && !document.querySelector('.sheet.open, .viewer:not([hidden]), .txe') ? e.touches[0].clientY : null; d = 0; };
+  const tm = (e) => { if (y0 === null) return; d = Math.max(0, Math.min(120, (e.touches[0].clientY - y0) * 0.5)); ind.style.transform = `translate(-50%, ${d - 50}px) rotate(${d * 3}deg)`; ind.classList.toggle('ready', d > 70); };
+  const te = () => { if (y0 === null) return; y0 = null; if (d > 70) { ind.classList.add('spin'); setTimeout(() => render(), 150); } else ind.style.transform = ''; };
+  addEventListener('touchstart', ts, { passive: true }); addEventListener('touchmove', tm, { passive: true }); addEventListener('touchend', te);
+  return () => { removeEventListener('touchstart', ts); removeEventListener('touchmove', tm); removeEventListener('touchend', te); ind.remove(); };
+}
+// Coming back to the app: update badges and stories straight away.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me) { refreshBadges(); loadMoments(); } });
 function infinite(sentinel, fn) {
   const io = new IntersectionObserver(async (ents) => { if (ents[0].isIntersecting && !infinite.busy) { infinite.busy = true; try { await fn(); } finally { infinite.busy = false; } } }, { rootMargin: '800px' });
   io.observe(sentinel); return () => io.disconnect();
@@ -576,7 +589,16 @@ route(/^\/$/, async () => {
   };
   await load();
   const stopInf = infinite($('#sent'), load);
-  return () => { ap.stop(); stopInf(); };
+  // Live: check for new posts every 45 s and show a "New posts" button (like the big apps); stories refresh too.
+  const firstId = Number($('#feed [data-post]')?.dataset.post || 0);
+  const live = setInterval(async () => {
+    if (document.hidden) return;
+    if (!forYou) loadMoments();
+    try { const r = await api('/api/feed?tab=' + (forYou ? 'foryou' : 'following')); const top = r.posts?.[0];
+      if (!forYou && top && top.id !== firstId && !$('.new-pill')) { v.insertAdjacentHTML('beforeend', `<button class="new-pill">${ic('i-back')} ${t('new_posts')}</button>`); $('.new-pill').onclick = () => { scrollTo({ top: 0, behavior: 'smooth' }); render(); }; } } catch {}
+  }, 45000);
+  const stopPull = pullToRefresh();
+  return () => { ap.stop(); stopInf(); clearInterval(live); stopPull(); };
 });
 async function loadSuggestions() {
   let users = []; try { users = (await api('/api/suggestions')).users; } catch { return; }
@@ -631,7 +653,7 @@ function stickerInner(s, post) {
       return `<b class="q">${esc(s.q)}</b><div class="sl-wrap"><input type="range" min="0" max="100" value="${v}" data-slide ${post && !done && !post.mine ? '' : 'disabled'} style="--e:'${esc(s.emoji)}'"><span class="sl-emo" style="left:${v}%">${esc(s.emoji)}</span>${done || (post && post.mine) ? `<i class="sl-avg" style="left:${s.avg ?? 50}%" title="${t('slider_avg')}"></i>` : ''}</div>${done || (post && post.mine) ? `<small>${t('slider_result', { n: s.votes || 0, a: s.avg ?? '–' })}</small>` : ''}`; }
     case 'countdown': return `<b class="q">${esc(s.q)}</b><span class="cd" data-cd="${s.at}">${cdText(s.at)}</span>${post && !post.mine ? `<button class="cd-btn ${s.reminded ? 'on' : ''}" data-remind>${s.reminded ? '✓ ' + t('cd_reminded') : '🔔 ' + t('cd_remind')}</button>` : ''}`;
     case 'draw': return `<svg viewBox="0 0 1000 1000" preserveAspectRatio="none">${(s.paths || []).map((pth) => `<polyline points="${pth.pts.map((pt) => pt.join(',')).join(' ')}" fill="none" stroke="${esc(pth.c)}" stroke-width="${pth.w}" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
-    default: return `<span${s.color ? ` style="color:${esc(s.color)}"` : ''}>${esc(s.text || '')}</span>`;
+    default: return s.type === 'text' && s.font ? stxHTML(s) : `<span${s.color ? ` style="color:${esc(s.color)}"` : ''}>${esc(s.text || '')}</span>`;
   }
 }
 function cdText(at) {
@@ -643,7 +665,7 @@ setInterval(() => { for (const el of document.querySelectorAll('[data-cd]')) el.
 function stickerHTML(s, i, { post = null, edit = false } = {}) {
   const tag = (s.type === 'mention' || s.type === 'post' || s.type === 'hashtag') && !edit ? 'a' : 'div';
   const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'post' && !edit ? ` href="#/p/${Number(s.pid)}"` : s.type === 'hashtag' && !edit ? ` href="#/tag/${encodeURIComponent(String(s.text).toLowerCase())}"` : '';
-  return `<${tag} class="stk stk-${s.type} st${s.style || 0}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
+  return `<${tag} class="stk stk-${s.type} st${s.style || 0}${s.type === 'text' && s.font ? ' stk-rich' : ''}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
 }
 // Screenshot alerts: computers report the screenshot key; phones don't tell websites, so this only works there.
 addEventListener('keyup', (e) => {
@@ -699,13 +721,16 @@ function showMoment() {
   v.innerHTML = `<div class="mv-bars">${g.items.map((_, k) => `<i><b style="width:${k < mv.i ? 100 : 0}%"></b></i>`).join('')}</div>
     <div class="mv-head">${av(g.user, 34)}<a href="#/u/${esc(g.user.username)}" style="color:#fff">${nameTag(g.user)}</a><span style="opacity:.75;font-size:13px">${esc(ago(p.createdAt))}</span><span class="grow"></span>
       ${g.user.id === S.me.id ? `<button class="ib" data-mv="del" aria-label="${t('delete')}">${ic('i-trash')}</button>` : `<button class="ib" data-mv="report" aria-label="${t('report')}">${ic('i-dots')}</button>`}
+      ${p.isVideo || p.music ? `<button class="ib" data-mv="mute" aria-label="${t('sound')}">${ic(S.storyMuted ? 'i-mute' : 'i-sound')}</button>` : ''}
       <button class="ib" data-mv="close" aria-label="${t('close')}">${ic('i-close')}</button></div>
-    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(vsrc(p))}" playsinline autoplay ${S.muted || (!!p.music?.url && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
+    <div class="mv-media" data-mv="tap"><div class="stk-frame" style="aspect-ratio:${p.width && p.height ? p.width + '/' + p.height : '9/16'}">${p.isVideo ? `<video src="${esc(vsrc(p))}" playsinline autoplay ${S.storyMuted || (!!p.music?.url && !p.music.keep) ? 'muted' : ''}></video>` : `<img src="${esc(p.media)}" alt="">`}
       ${(p.stickers || []).map((st, i) => stickerHTML(st, i, { post: p })).join('')}</div></div>
     ${p.tags?.length ? `<div class="mv-tags">${p.tags.map((u) => `<a href="#/u/${esc(u.username)}">${av(u, 22)}${esc(u.username)}</a>`).join('')}</div>` : ''}
     ${p.caption ? `<div class="mv-cap">${richText(p.caption)}</div>` : ''}
     ${p.music ? `<div class="mv-music">${!p.music.url ? musicEmbed(p.music, true) : `<button class="music-chip on-dark" data-mv="snd">${ic('i-music')}<span>${esc(p.music.title)}${p.music.artist ? ' · ' + esc(p.music.artist) : ''}</span></button><audio id="mva" src="${esc(p.music.url || '')}" loop></audio>`}</div>` : ''}`;
-  const mva = v.querySelector('#mva'); if (mva) { mva.muted = false; mva.play().catch(() => {}); }
+  const mva = v.querySelector('#mva'); if (mva) { mva.muted = S.storyMuted; mva.play().catch(() => {}); }
+  // Sound on by default (opening a story is a tap, so browsers allow it); if the browser still refuses, play muted.
+  const sv = v.querySelector('video'); if (sv && !sv.muted) sv.play().catch(() => { sv.muted = true; sv.play().catch(() => {}); });
   const seen = LS.get('kring-seen', {}); seen[g.user.id] = Math.max(seen[g.user.id] || 0, p.createdAt); LS.set('kring-seen', seen);
   if (g.user.id !== S.me.id) api(`/api/posts/${p.id}/seen`, { method: 'POST' }).catch(() => {});
   S.viewingPost = p;
@@ -773,6 +798,9 @@ function showMoment() {
     else if (k === 'viewers') { mv.pause?.(); clearTimeout(mv.timer); storyInsights(p, () => { mv.resume?.(); }); }
     else if (k === 'like') { e.stopPropagation(); const b = e.target.closest('[data-mv=like]'); const on = !p.liked; p.liked = on; b.classList.toggle('on', on); try { await api(`/api/posts/${p.id}/like`, { method: on ? 'POST' : 'DELETE' }); } catch {} }
     else if (e.target.closest('[data-chain]')) { e.stopPropagation(); clearTimeout(mv.timer); const st = (p.stickers || []).find((x) => x.type === 'chain'); closeViewer(); S.chainDraft = { q: st.q, root: st.root || p.id }; go('/create?moment=1'); }
+    else if (k === 'mute') { e.stopPropagation(); S.storyMuted = !S.storyMuted; try { localStorage.setItem('kring-story-muted', S.storyMuted ? '1' : '0'); } catch {}
+      const vv = v.querySelector('video'), aa = v.querySelector('#mva'); if (vv && !(p.music?.url && !p.music.keep)) { vv.muted = S.storyMuted; vv.play().catch(() => {}); } if (aa) { aa.muted = S.storyMuted; if (!S.storyMuted) aa.play().catch(() => {}); }
+      v.querySelector('[data-mv=mute] use')?.setAttribute('href', S.storyMuted ? '#i-mute' : '#i-sound'); }
     else if (k === 'snd') { const a = v.querySelector('#mva'); if (a) a.paused ? a.play() : a.pause(); }
     else if (k === 'tap' && !e.target.closest('a') && !mv.held && !e.target.closest('.mv-reply')) stepMoment(e.clientX < innerWidth / 3 ? -1 : 1);
   };
@@ -950,7 +978,7 @@ function bindReel(el) {
   let tm = null;
   el.addEventListener('click', (e) => {
     if (e.target.closest('button,a')) {
-      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; if (!S.muted) track('sound', { postId: Number(el.dataset.reel) }); $$('.reel').forEach((r) => reelSound(r, !r.querySelector('video')?.paused)); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
+      if (e.target.closest('[data-r=mute]')) { S.muted = !S.muted; try { localStorage.setItem('kring-muted', S.muted ? '1' : '0'); } catch {} if (!S.muted) track('sound', { postId: Number(el.dataset.reel) }); $$('.reel').forEach((r) => reelSound(r, !r.querySelector('video')?.paused)); $$('[data-r=mute] use').forEach((u) => u.setAttribute('href', S.muted ? '#i-mute' : '#i-sound')); }
       return;
     }
     if (tm) { clearTimeout(tm); tm = null; heartPop(el); likeOnly(Number(el.dataset.reel)); return; }
@@ -1049,10 +1077,7 @@ route(/^\/create$/, async () => {
     if (!draft.isVideo && !draft.dims) { const im = new Image(); im.onload = () => { draft.dims = im.naturalWidth + '/' + im.naturalHeight; $('#frame').style.aspectRatio = draft.dims; $('#frame').style.width = `min(100%, calc(70vh * ${arNum(draft.dims)}))`; }; im.src = url; }
     $('#vonce')?.addEventListener('change', (e) => { draft.viewOnce = e.target.checked; });
     $('#duosel')?.addEventListener('change', (e) => { draft.duoId = Number(e.target.value) || null; });
-    $('#txtadd')?.addEventListener('click', () => { let col = '#ffffff';
-      const s2 = openSheet(`<h3>${t('stk_text')}</h3><div class="body"><textarea class="input big-text" id="tt" maxlength="80" placeholder="${t('stk_text_ph')}"></textarea><div class="colors" id="tcol">${STK_COLORS.map((c, i) => `<button type="button" data-col="${c}" class="${i ? '' : 'on'}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div><button class="btn primary block" id="tok" style="margin-top:8px">${t('add')}</button></div>`);
-      $('#tt').focus(); s2.querySelector('#tcol').onclick = (e) => { const b = e.target.closest('[data-col]'); if (!b) return; col = b.dataset.col; $('#tt').style.color = col; s2.querySelectorAll('[data-col]').forEach((x) => x.classList.toggle('on', x === b)); };
-      s2.querySelector('#tok').onclick = () => { const v = $('#tt').value.trim(); closeSheet(); if (v) { draft.stickers.push({ type: 'text', text: v, color: col, x: 0.5, y: 0.35, scale: 1.3, rot: 0, style: 3 }); stepDetails(); } }; });
+    $('#txtadd')?.addEventListener('click', () => textEditor({}, (st) => { if (st) { draft.stickers.push({ ...st, type: 'text', x: 0.5, y: 0.4, rot: 0, style: 0 }); stepDetails(); } }));
     $('#drawbtn')?.addEventListener('click', () => drawMode($('#frame'), draft, () => stepDetails()));
     $$('[data-flt]').forEach((b) => (b.onclick = () => { draft.filter = b.dataset.flt; stepDetails(); }));
     $('#stkadd')?.addEventListener('click', () => stickerTray((st) => { const busy = draft.stickers.filter((x) => ['poll', 'ask', 'slider', 'countdown'].includes(x.type)).length; draft.stickers.push({ x: 0.5, y: 0.45, scale: 1, rot: 0, style: 0, ...st }); if (['poll', 'ask', 'slider', 'countdown'].includes(st.type)) draft.stickers.at(-1).y = [0.62, 0.4, 0.8, 0.25][busy % 4]; stepDetails(); }));
@@ -1113,7 +1138,51 @@ route(/^\/create$/, async () => {
 });
 const arNum = (ar) => { const [w, h] = String(ar).split('/').map(Number); return w > 0 && h > 0 ? Math.round((w / h) * 1000) / 1000 : 1; };
 // ---------- story tools: colours, filters, drawing ----------
-const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ffb02e', '#22c55e', '#1d9bf0', '#a855f7', '#f472b6'];
+const STK_COLORS = ['#ffffff', '#101014', '#ff3d5a', '#ff7a1a', '#ffd60a', '#22c55e', '#14d9c4', '#1d9bf0', '#5b5bff', '#a855f7', '#f472b6', '#8a5a3c'];
+// ---------------------------------------------------------------- text editor for stories/posts (like the big apps)
+// Full-screen: type on the photo, pick a font, colour, background, alignment and size. Tap a text sticker to edit it again.
+const TXT_FONTS = ['classic', 'modern', 'neon', 'type', 'serif', 'strong', 'hand'];
+const onColor = (hex) => { const n = parseInt(String(hex).slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#101014' : '#ffffff'; };
+function stxHTML(s) {
+  const c = s.color || '#ffffff', bg = Number(s.bg) || 0;
+  return `<span class="stx f-${TXT_FONTS.includes(s.font) ? s.font : 'classic'} bg${bg} al-${['l', 'c', 'r'].includes(s.align) ? s.align : 'c'}" style="--c:${esc(c)};--on:${onColor(c)}">${esc(s.text || '').replace(/\n/g, '<br>')}</span>`;
+}
+function textEditor(init, onDone) {
+  const st = { text: '', color: '#ffffff', font: 'classic', bg: 0, align: 'c', scale: 1.2, ...init };
+  const box = document.createElement('div'); box.className = 'txe';
+  box.innerHTML = `<div class="txe-top"><button class="txe-b" data-x="align" aria-label="${t('txt_align')}"></button><button class="txe-b" data-x="bg" aria-label="${t('txt_bg')}"><b>A</b></button><span class="grow"></span><button class="txe-done" data-x="done">${t('done')}</button></div>
+    <div class="txe-mid"><input type="range" class="txe-size" min="0.6" max="2.5" step="0.05" value="${st.scale}" aria-label="${t('txt_size')}"><div class="txe-stage"><div class="txe-prev" contenteditable="true" spellcheck="false" enterkeyhint="done"></div></div></div>
+    <div class="txe-bottom"><div class="txe-fonts">${TXT_FONTS.map((f) => `<button data-font="${f}" class="f-${f}">${t('font_' + f)}</button>`).join('')}</div>
+      <div class="txe-cols">${STK_COLORS.map((c) => `<button data-col="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div></div>`;
+  document.body.appendChild(box);
+  const prev = box.querySelector('.txe-prev');
+  prev.innerText = st.text;
+  const paint = () => {
+    prev.className = `txe-prev stx f-${st.font} bg${st.bg} al-${st.align}`;
+    prev.style.setProperty('--c', st.color); prev.style.setProperty('--on', onColor(st.color)); prev.style.fontSize = (22 * st.scale * 1.15) + 'px';
+    box.querySelector('[data-x=align]').innerHTML = { l: '⯇≡', c: '≡', r: '≡⯈' }[st.align];
+    box.querySelector('[data-x=bg]').className = 'txe-b bgm' + st.bg;
+    box.querySelectorAll('[data-font]').forEach((b) => b.classList.toggle('on', b.dataset.font === st.font));
+    box.querySelectorAll('[data-col]').forEach((b) => b.classList.toggle('on', b.dataset.col === st.color));
+  };
+  paint(); requestAnimationFrame(() => { prev.focus(); const r = document.createRange(); r.selectNodeContents(prev); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+  prev.addEventListener('input', () => { if (prev.textContent.length > 200) prev.innerText = raw().slice(0, 200); });
+  box.querySelector('.txe-size').oninput = (e) => { st.scale = Number(e.target.value); paint(); };
+  const raw = () => { prev.style.textTransform = 'none'; const x = prev.innerText; prev.style.textTransform = ''; return x; }; // innerText follows CSS uppercase
+  const finish = () => { st.text = raw().replace(/\n{3,}/g, '\n\n').trim().slice(0, 200); box.remove(); onDone(st.text ? st : null); };
+  box.onclick = (e) => {
+    const b = e.target.closest('button'); if (!b) { if (e.target === box || e.target.classList.contains('txe-stage')) finish(); return; }
+    e.preventDefault();
+    if (b.dataset.x === 'done') return finish();
+    if (b.dataset.x === 'align') st.align = { c: 'l', l: 'r', r: 'c' }[st.align];
+    if (b.dataset.x === 'bg') st.bg = (st.bg + 1) % 3;
+    if (b.dataset.font) { st.font = b.dataset.font; }
+    if (b.dataset.col) st.color = b.dataset.col;
+    paint(); prev.focus();
+  };
+  box.querySelectorAll('button').forEach((b) => b.addEventListener('pointerdown', (e) => e.preventDefault())); // keep the keyboard open
+}
+
 // Kring's own looks, named after European places and moods.
 const FILTERS = { none: 'none', noord: 'saturate(.8) contrast(1.05) brightness(1.05) hue-rotate(-8deg)', zomer: 'saturate(1.35) contrast(1.05) sepia(.12) brightness(1.05)', gracht: 'contrast(1.1) saturate(1.1) hue-rotate(8deg)', retro: 'sepia(.4) contrast(.95) saturate(1.2) brightness(1.03)', mist: 'contrast(.85) brightness(1.12) saturate(.75)', nacht: 'contrast(1.2) brightness(.9) saturate(1.1) hue-rotate(-15deg)', zw: 'grayscale(1) contrast(1.15)' };
 const CAN_FILTER = (() => { try { return typeof document.createElement('canvas').getContext('2d').filter === 'string'; } catch { return false; } })();
@@ -1162,7 +1231,7 @@ function bindStickerEditor(frame, list, rerender) {
       list[i].x = Math.max(0.05, Math.min(0.95, start.sx + dx)); list[i].y = Math.max(0.05, Math.min(0.95, start.sy + dy));
       el.style.left = list[i].x * 100 + '%'; el.style.top = list[i].y * 100 + '%';
     });
-    el.addEventListener('pointerup', () => { if (start && !moved && list[i].type !== 'poll') { list[i].style = ((list[i].style || 0) + 1) % 5; rerender(); } start = null; });
+    el.addEventListener('pointerup', () => { if (start && !moved && list[i].type === 'text') { const cur = list[i]; textEditor({ ...cur, font: cur.font || 'classic' }, (st) => { if (st) Object.assign(cur, st, { style: 0 }); else list.splice(list.indexOf(cur), 1); rerender(); }); } else if (start && !moved && list[i].type !== 'poll') { list[i].style = ((list[i].style || 0) + 1) % 5; rerender(); } start = null; });
     el.addEventListener('wheel', (e) => { e.preventDefault(); list[i].scale = Math.max(0.5, Math.min(2.5, (list[i].scale || 1) * (e.deltaY < 0 ? 1.1 : 0.9))); el.style.transform = `translate(-50%,-50%) rotate(${list[i].rot || 0}deg) scale(${list[i].scale})`; }, { passive: false });
   });
   frame.querySelectorAll('[data-stkx]').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); list.splice(Number(b.dataset.stkx), 1); rerender(); }));
@@ -1186,7 +1255,7 @@ function stickerTray(onAdd) {
     const em = e.target.closest('[data-emo]'); if (em) { closeSheet(); return onAdd({ type: 'emoji', text: em.dataset.emo }); }
     const k = e.target.closest('[data-st]')?.dataset.st; if (!k) return;
     if (k === 'time') { closeSheet(); return onAdd({ type: 'time', text: new Date().toLocaleTimeString(S.lang, { hour: '2-digit', minute: '2-digit' }) }); }
-    if (k === 'text') return ask(t('stk_text'), [{ ph: t('stk_text_ph'), max: 80 }], ([v]) => v && onAdd({ type: 'text', text: v }));
+    if (k === 'text') { closeSheet(); return textEditor({}, (st) => st && onAdd({ ...st, type: 'text' })); }
     if (k === 'hashtag') return ask(t('stk_hashtag'), [{ ph: '#zomer', max: 40 }], ([v]) => v && onAdd({ type: 'hashtag', text: v.replace(/^#+/, '') }));
     if (k === 'poll') return ask(t('stk_poll'), [{ ph: t('poll_q'), max: 80 }, { ph: t('poll_yes'), max: 30 }, { ph: t('poll_no'), max: 30 }], ([q, a, c]) => q && onAdd({ type: 'poll', q, options: [a || t('poll_yes'), c || t('poll_no')], x: 0.5, y: 0.6 }));
     if (k === 'chain') return ask(t('stk_chain'), [{ ph: t('chain_ph'), max: 60 }], ([q]) => q && onAdd({ type: 'chain', q, x: 0.5, y: 0.7 }));
