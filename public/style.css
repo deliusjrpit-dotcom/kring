@@ -751,3 +751,30 @@ a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
 .ch-card small{display:block;font-weight:800;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
 .ch-card b{display:block;font-size:18px;margin:2px 0 4px}
 .ch-card .ch-x{position:absolute;top:6px;right:8px;background:none;border:0;color:var(--mut);font-size:22px;cursor:pointer;padding:4px 8px}
+
+/* algorithm report (Kring HQ) */
+.ar{margin-top:14px}
+.ar h5{margin:18px 0 8px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.ar h6{margin:12px 0 6px;font-size:12px;color:var(--mut)}
+.ar-head{display:flex;gap:10px;align-items:flex-start}
+.ar-hero{display:flex;gap:16px;align-items:center;margin-top:14px;padding:14px;border-radius:16px;background:var(--bg2)}
+.ar-ring{--p:0;width:78px;height:78px;border-radius:50%;flex:none;display:grid;place-content:center;text-align:center;background:radial-gradient(closest-side,var(--bg2) 78%,transparent 80%),conic-gradient(var(--brand) calc(var(--p)*1%),var(--line) 0)}
+.ar-ring b{font-size:22px;line-height:1}.ar-ring small{font-size:10px;color:var(--mut)}
+.ar-sum{margin:0 0 4px;font-size:16px;line-height:1.4}
+.ar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:4px 22px}
+.ar-bar{display:grid;grid-template-columns:minmax(80px,1.2fr) 2fr 30px 34px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.ar-bar .ar-l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ar-bar b{font-size:12px;text-align:right;color:var(--ink2)}
+.ar-bar em{font-style:normal;font-size:11px;font-weight:700}
+.ar-track{height:8px;border-radius:6px;background:var(--line);overflow:hidden;display:block}
+.ar-track.sm{width:70px;flex:none}
+.ar-track i{display:block;height:100%;border-radius:6px;background:var(--grad)}
+.ar-up{color:#16a34a}.ar-down{color:#dc2626}.ar-new{color:var(--brand)}.ar-pick{color:var(--brand)}
+.chip.ar-neg{text-decoration:line-through;opacity:.75}
+.ar-person{display:flex;gap:10px;align-items:center;padding:4px 0;color:inherit;text-decoration:none;font-size:13px}
+.ar-rates{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:4px 18px;margin-top:10px}
+.ar-rates .ar-bar{grid-template-columns:0 1fr 30px 0}
+.ar-hours{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;height:90px;align-items:end}
+.ar-hours div{height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:3px}
+.ar-hours i{display:block;width:100%;min-height:2px;border-radius:4px 4px 2px 2px;background:var(--grad)}
+.ar-hours small{font-size:10px;color:var(--mut);height:12px}

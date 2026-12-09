@@ -2057,12 +2057,48 @@ route(/^\/hq\/user\/(\d+)$/, async (id) => {
       + (d.safety.modLog.length ? `<div class="sect">${t('dv_modlog')}</div>` + d.safety.modLog.map((l) => `<div class="small">${esc(l.actor_name)}: ${esc(l.action)} <span class="muted">· ${when(l.created_at)}</span></div>`).join('') : ''))}
     ${card('dv_ai_summary', 'i-bot', `<div id="aisum" class="small muted">${t('dv_ai_hint')}</div><button class="btn sm" id="aigo" style="margin-top:8px">${ic('i-bot')} ${t('dv_ai_go')}</button>`)}
     </div>
+    <div id="algorep"></div>
     ${card('dv_recent_posts', 'i-grid', d.recentPosts.length ? `<div class="grid3">${d.recentPosts.map((p) => `<a href="#/p/${p.id}" class="cell">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy">` : ''}</a>`).join('')}</div>` : `<p class="muted small">${t('nothing_yet')}</p>`)}
     ${card('dv_recent_comments', 'i-chat', d.recentComments.map((c) => `<div class="small" style="margin:4px 0">${esc(c.text)} <span class="muted">· ${when(c.created_at)}${c.status !== 'visible' ? ' · ' + esc(c.status) : ''}</span></div>`).join('') || `<p class="muted small">${t('nothing_yet')}</p>`)}
     <p class="hint">${t('dv_note')}</p>`;
   $('#vlock').onclick = async () => { await api('/api/admin/vault/lock', { method: 'POST' }); render(); };
+  algoReport($('#algorep'), id);
   $('#aigo').onclick = async () => { $('#aisum').textContent = t('processing'); try { const r = await api(`/api/admin/users/${id}/dossier/ai`, { method: 'POST' }); $('#aisum').innerHTML = r.summary ? esc(r.summary).replace(/\n/g, '<br>') : t('ai_offline'); } catch (e) { $('#aisum').textContent = errText(e); } };
 }, { mod: true });
+// Algorithm report: a clear overview of what For you learned about this person (rebuilt every 24 hours).
+async function algoReport(box, id, refresh = false) {
+  if (!box) return;
+  box.innerHTML = `<div class="card dv-card ar"><div class="spin"></div></div>`;
+  let r; try { r = await api(`/api/admin/users/${id}/algo-report${refresh ? '?refresh=1' : ''}`); } catch (e) { box.innerHTML = `<div class="card dv-card">${errText(e)}</div>`; return; }
+  const catName = (c) => `${CAT_EMOJI[c] || '•'} ${esc(t('cat_' + c))}`;
+  const bar = (label, score, extra = '') => `<div class="ar-bar"><span class="ar-l">${label}</span><span class="ar-track"><i style="width:${Math.max(3, score)}%"></i></span><b>${score}</b>${extra}</div>`;
+  const change = (x) => x.isNew ? `<em class="ar-new">${t('ar_new')}</em>` : x.change > 4 ? `<em class="ar-up">▲${x.change}</em>` : x.change < -4 ? `<em class="ar-down">▼${-x.change}</em>` : '<em></em>';
+  const top3 = (r.topics.length ? r.topics.map((x) => esc(x.name)) : r.categories.filter((x) => x.score > 0).map((x) => esc(t('cat_' + x.name)).toLowerCase())).slice(0, 3).map((x) => `<b>${x}</b>`);
+  const summary = top3.length ? t('ar_summary', { list: top3.length > 1 ? top3.slice(0, -1).join(', ') + ' ' + t('and') + ' ' + top3.slice(-1) : top3[0] }) : t('ar_summary_none');
+  const maxH = Math.max(1, ...r.hours), s = r.signals;
+  const lvl = r.strength >= 70 ? 'ar_lvl_high' : r.strength >= 35 ? 'ar_lvl_mid' : 'ar_lvl_low';
+  box.innerHTML = `<div class="card dv-card ar">
+    <div class="ar-head"><div class="grow"><h4 style="margin:0">${ic('i-bot')} ${t('ar_title')}</h4><span class="muted small">${t('ar_updated', { d: new Date(r.generatedAt).toLocaleString(S.lang) })} · ${t('ar_next', { d: new Date(r.nextAt).toLocaleString(S.lang, { weekday: 'short', hour: '2-digit', minute: '2-digit' }) })} · ${t('ar_group', { g: r.group })}</span></div>
+      <button class="btn sm" id="arref">${ic('i-repeat')} ${t('ar_refresh')}</button></div>
+    <div class="ar-hero"><div class="ar-ring" style="--p:${r.strength}"><b>${r.strength}</b><small>/100</small></div><div class="grow"><p class="ar-sum">${summary}</p><span class="muted small">${t('ar_strength')}: ${t(lvl)}</span></div></div>
+    <div class="ar-grid">
+      <section><h5>${t('ar_topics')}</h5>${r.topics.length ? r.topics.map((x) => bar(esc(x.name), x.score, change(x))).join('') : `<p class="muted small">${t('ar_topics_none')}</p>`}
+        ${r.avoid.length ? `<h6>${t('ar_avoid')}</h6><div class="chips">${r.avoid.map((x) => `<span class="chip ar-neg">${esc(x)}</span>`).join('')}</div>` : ''}</section>
+      <section><h5>${t('ar_cats')}</h5>${r.categories.length ? r.categories.map((x) => bar(catName(x.name), x.score, x.picked ? `<em class="ar-pick" title="${t('ar_picked')}">✓</em>` : '<em></em>')).join('') : `<p class="muted small">${t('nothing_yet')}</p>`}
+        ${r.followedTags.length ? `<h6>${t('ar_followed_tags')}</h6><div class="chips">${r.followedTags.map((x) => `<span class="chip">#${esc(x)}</span>`).join('')}</div>` : ''}</section>
+      <section><h5>${t('ar_people')}</h5>${r.people.length ? r.people.map((u) => `<a class="ar-person" href="#/u/${esc(u.username)}">${av(u, 30)}<span class="grow">${esc(u.username)}</span><span class="ar-track sm"><i style="width:${u.score}%"></i></span></a>`).join('') : `<p class="muted small">${t('nothing_yet')}</p>`}
+        ${r.countries.length ? `<h6>${t('ar_countries')}</h6><div class="chips">${r.countries.map((c) => `<span class="chip">${flag(c.code, 16)} ${esc(countryName(c.code))}</span>`).join('')}</div>` : ''}
+        ${r.hashtags.length ? `<h6>${t('ar_hashtags')}</h6><div class="chips">${r.hashtags.map((x) => `<span class="chip">#${esc(x.name)}</span>`).join('')}</div>` : ''}</section>
+    </div>
+    <h5>${t('ar_signals')}</h5>
+    <div class="kpis tight">${[['views', s.views], ['completed', s.completed], ['rewatches', s.rewatches], ['likes', s.likes], ['saves', s.saves], ['comments', s.comments], ['shares', s.shares], ['profileVisits', s.profileVisits], ['skips', s.skips], ['watchMinutes', s.watchMinutes]].map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('ar_s_' + k)}</span></div>`).join('')}</div>
+    <div class="ar-rates">${[['ar_completion', r.completionRate], ['ar_skiprate', r.skipRate], ['ar_video', r.videoShare]].map(([k, v]) => `<div><span class="muted small">${t(k)}</span>${bar('', v)}</div>`).join('')}</div>
+    <h5>${t('ar_hours')}</h5>
+    <div class="ar-hours">${r.hours.map((n, h) => `<div title="${h}:00 · ${n}"><i style="height:${Math.round((n / maxH) * 100)}%"></i><small>${h % 6 === 0 ? h : ''}</small></div>`).join('')}</div>
+    <div class="chips" style="margin-top:10px">${r.settings.chronological ? `<span class="chip">${t('ar_set_chrono')}</span>` : ''}${r.settings.hideAi ? `<span class="chip">${t('ar_set_hideai')}</span>` : ''}${r.settings.lessPolitics ? `<span class="chip">${t('ar_set_lesspol')}</span>` : ''}${r.settings.resetAt ? `<span class="chip">${t('ar_set_reset', { d: new Date(r.settings.resetAt).toLocaleDateString(S.lang) })}</span>` : ''}</div>
+    <p class="hint">${t('ar_note')}</p></div>`;
+  $('#arref').onclick = () => algoReport(box, id, true);
+}
 async function hqOverview(box) {
   const d = await api('/api/admin/overview');
   const s = d.stats;

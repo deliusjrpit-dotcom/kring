@@ -2621,6 +2621,22 @@ admin.get('/users/:id/dossier', ownerOnly, (req, res) => {
   modLog(req.user, 'viewed user data', '@' + u.username);
   res.json(dossier(u));
 });
+// Algorithm report: what For you has learned about this person. Rebuilt every 24 hours (owner only, behind the vault).
+function buildReport(userId) {
+  let prev = null; try { prev = JSON.parse(get('SELECT data FROM algo_reports WHERE user_id = ?', userId)?.data || 'null'); } catch {}
+  const r = algo.report(userId, prev);
+  run('INSERT OR REPLACE INTO algo_reports (user_id, data, created_at) VALUES (?, ?, ?)', userId, JSON.stringify(r), now());
+  return r;
+}
+admin.get('/users/:id/algo-report', ownerOnly, (req, res) => {
+  if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
+  const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id)); if (!u) return fail(res, 404, 'not_found');
+  const row = get('SELECT data, created_at FROM algo_reports WHERE user_id = ?', u.id);
+  const fresh = req.query.refresh === '1' || !row || now() - row.created_at > DAY;
+  modLog(req.user, 'viewed algorithm report', '@' + u.username);
+  const r = fresh ? buildReport(u.id) : JSON.parse(row.data);
+  res.json({ ...r, nextAt: (fresh ? now() : row.created_at) + DAY });
+});
 // AI Analyst: a short summary of one user's overview (contact details are left out before it goes to the AI).
 admin.post('/users/:id/dossier/ai', ownerOnly, async (req, res) => {
   if (!vaultOpen(req)) return fail(res, 403, 'vault_locked');
@@ -3213,6 +3229,8 @@ async function maintenance() {
   run('UPDATE sessions SET ip = NULL WHERE ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
   // Countdown stickers: tell everyone who asked for a reminder.
   for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
+  // Algorithm reports: every report is rebuilt once a day (active people only, a few hundred per hour).
+  for (const r of all("SELECT u.id FROM users u LEFT JOIN algo_reports a ON a.user_id = u.id WHERE u.is_ai = 0 AND u.last_seen > ? AND (a.created_at IS NULL OR a.created_at < ?) LIMIT 300", now() - 30 * DAY, now() - DAY)) { try { buildReport(r.id); } catch {} }
   await indexContent(40).catch((e) => team.log('curator', 'content index failed', '', String(e).slice(0, 120)));
   await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
   // AI accounts post real spins every hour between 7:00 and 23:00 (3 per hour, max 48 a day).

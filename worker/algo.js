@@ -84,7 +84,7 @@ function profile(userId) {
   const me = get('SELECT country FROM users WHERE id = ?', userId);
   if (me?.country) countries.set(me.country, (countries.get(me.country) || 0) + 1);
   const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, Math.max(-0.5, v / max)); return m; };
-  const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags) };
+  const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags), topics: new Map(topics), cats: new Map(cats) };
   let picked = []; try { picked = JSON.parse(get('SELECT picked_interests FROM users WHERE id = ?', userId)?.picked_interests || '[]'); } catch {}
   const pickedWords = catWords(picked);
   for (const r of all('SELECT tag FROM tag_follows WHERE user_id = ?', userId)) pickedWords.add(r.tag); // followed hashtags count like ticked interests
@@ -209,11 +209,51 @@ function interestWords(userId, max = 12) {
   return cats.flatMap((c) => (CATEGORIES[c] || []).slice(0, 4)).slice(0, max);
 }
 function extraCandidates(userId, base, sinceMs, limit = 250) {
-  const words = interestWords(userId); if (!words.length) return [];
-  const have = new Set(base.map((p) => p.id));
+  const have = new Set(base.map((p) => p.id)), out = [];
+  // Posts the AI content index filed under the person's favourite topics (works without any hashtag).
+  const prof = profile(userId);
+  const favTopics = [...(prof.topics || new Map()).entries()].filter(([, v]) => v > 0.25).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+  if (favTopics.length) {
+    const rows = all(`SELECT p.* FROM posts p JOIN content_index c ON c.post_id = p.id WHERE p.user_id != ? AND p.created_at > ? AND p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND p.album_id IS NULL
+      AND (${favTopics.map(() => 'c.topics LIKE ?').join(' OR ')}) AND p.id NOT IN (SELECT post_id FROM views WHERE user_id = ?) ORDER BY p.created_at DESC LIMIT ${Number(limit)}`, userId, sinceMs, ...favTopics.map((t) => '%"' + t + '"%'), userId);
+    for (const r of rows) if (!have.has(r.id)) { have.add(r.id); out.push(r); }
+  }
+  const words = interestWords(userId); if (!words.length) return out;
   const where = words.map(() => 'lower(p.caption) LIKE ?').join(' OR ');
   const rows = all(`SELECT p.* FROM posts p WHERE p.user_id != ? AND p.created_at > ? AND p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND p.album_id IS NULL
     AND (${where}) AND p.id NOT IN (SELECT post_id FROM views WHERE user_id = ?) ORDER BY p.created_at DESC LIMIT ${Number(limit)}`, userId, sinceMs, ...words.map((w) => '%' + w + '%'), userId);
-  return rows.filter((p) => !have.has(p.id));
+  return out.concat(rows.filter((p) => !have.has(p.id)));
 }
-export { rank, forget, tagsOf, interests, extraCandidates };
+// ---------- Algorithm report (Kring HQ → user data) ----------
+// A readable picture of what the algorithm has learned about one person, rebuilt every 24 hours.
+const AMS_HOUR = new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' });
+function report(userId, prev = null) {
+  forget(userId);
+  const p = profile(userId), DAY = 24 * HOUR, since = Date.now() - 60 * DAY;
+  const pos = (m, n) => [...m.entries()].filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, n);
+  const scale = (list) => { const max = Math.max(1e-9, ...list.map(([, v]) => v)); return list.map(([k, v]) => [k, Math.round((v / max) * 100)]); };
+  const prevTopics = new Map((prev?.topics || []).map((t) => [t.name, t.score]));
+  const topics = scale(pos(p.raw.topics, 14)).map(([name, score]) => ({ name, score, change: prevTopics.has(name) ? score - prevTopics.get(name) : null, isNew: !!prev && !prevTopics.has(name) }));
+  const avoid = [...p.raw.topics.entries()].filter(([, v]) => v < 0).sort((a, b) => a[1] - b[1]).slice(0, 6).map(([name]) => name);
+  const cats = scale(pos(p.raw.cats, 10)).map(([name, score]) => ({ name, score, picked: p.picked.includes(name) }));
+  for (const c of p.picked) if (!cats.some((x) => x.name === c)) cats.push({ name: c, score: 0, picked: true });
+  const people = scale(pos(p.raw.close, 8)).map(([id, score]) => { const u = get('SELECT id, username, display_name, avatar, verified FROM users WHERE id = ?', id); return u ? { id, username: u.username, displayName: u.display_name, avatar: u.avatar, verified: !!u.verified, score } : null; }).filter(Boolean);
+  const v = get('SELECT COUNT(*) n, SUM(completed) done, SUM(loops) loops, SUM(skipped) skips, SUM(COALESCE(duration_ms, ms)) ms FROM views WHERE user_id = ? AND created_at > ?', userId, since) || {};
+  const c = (sql) => get(sql, userId, since)?.n || 0;
+  const signals = { views: v.n || 0, completed: v.done || 0, rewatches: v.loops || 0, skips: v.skips || 0, watchMinutes: Math.round((v.ms || 0) / 60000),
+    likes: c('SELECT COUNT(*) n FROM likes WHERE user_id = ? AND created_at > ?'), saves: c('SELECT COUNT(*) n FROM saves WHERE user_id = ? AND created_at > ?'),
+    comments: c('SELECT COUNT(*) n FROM comments WHERE user_id = ? AND created_at > ?'), shares: c("SELECT COUNT(*) n FROM interactions WHERE user_id = ? AND kind = 'share' AND created_at > ?"),
+    profileVisits: c("SELECT COUNT(*) n FROM interactions WHERE user_id = ? AND kind = 'profile' AND created_at > ?") };
+  const hours = Array(24).fill(0);
+  for (const r of all('SELECT created_at FROM views WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 5000', userId, Date.now() - 30 * DAY)) hours[Number(AMS_HOUR.format(new Date(r.created_at)))]++;
+  const kinds = get("SELECT SUM(CASE WHEN p.is_video = 1 THEN 1 ELSE 0 END) vid, COUNT(*) n FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.created_at > ?", userId, since) || {};
+  const u = get('SELECT interests_reset, hide_ai, less_politics, chrono_feed FROM users WHERE id = ?', userId) || {};
+  const strength = Math.min(100, Math.round(Math.log10(1 + signals.likes * 2 + signals.completed + signals.saves * 3 + signals.shares * 3 + signals.rewatches) * 40));
+  return { generatedAt: Date.now(), group: groupOf(userId), strength, topics, avoid, categories: cats.slice(0, 10), pickedCategories: p.picked,
+    followedTags: all('SELECT tag FROM tag_follows WHERE user_id = ?', userId).map((r) => r.tag), hashtags: scale(pos(p.raw.tags, 10)).map(([name, score]) => ({ name, score })),
+    countries: scale(pos(p.raw.countries, 6)).map(([code, score]) => ({ code, score })), people, signals,
+    completionRate: signals.views ? Math.round((signals.completed / signals.views) * 100) : 0, skipRate: signals.views ? Math.round((signals.skips / signals.views) * 100) : 0,
+    videoShare: kinds.n ? Math.round(((kinds.vid || 0) / kinds.n) * 100) : 0, hours,
+    settings: { resetAt: u.interests_reset || null, hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, chronological: !!u.chrono_feed } };
+}
+export { rank, forget, tagsOf, interests, extraCandidates, report };
