@@ -360,3 +360,6 @@
 (function () { const I = window.KRING_I18N;
   I.en.curate_now = 'Post 5 spins now'; I.nl.curate_now = 'Nu 5 spins plaatsen';
   I.en.curate_done_n = '{n} new spins posted by the AI accounts'; I.nl.curate_done_n = '{n} nieuwe spins geplaatst door de AI-accounts'; })();
+(function () { const I = window.KRING_I18N;
+  Object.assign(I.en, { n_staff_2fa: 'Two-step verification is now required for mods. Turn it on to keep using Kring HQ.', n_staff_2fa_btn: 'Turn on two-step verification', mod_2fa_title: 'Turn on two-step verification', mod_2fa_text: 'To protect everyone’s data, mods can only use Kring HQ with two-step verification on.', err_mod_needs_2fa: 'Turn on two-step verification first (Settings → Two-step verification).' });
+  Object.assign(I.nl, { n_staff_2fa: 'Tweestapsverificatie is nu verplicht voor mods. Zet het aan om Kring HQ te blijven gebruiken.', n_staff_2fa_btn: 'Tweestapsverificatie aanzetten', mod_2fa_title: 'Zet tweestapsverificatie aan', mod_2fa_text: 'Om ieders gegevens te beschermen kunnen mods Kring HQ alleen gebruiken met tweestapsverificatie aan.', err_mod_needs_2fa: 'Zet eerst tweestapsverificatie aan (Instellingen → Tweestapsverificatie).' }); })();

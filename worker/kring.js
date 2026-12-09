@@ -143,7 +143,13 @@ app.use((req, res, next) => {
   next();
 });
 const auth = (req, res, next) => (req.user ? next() : fail(res, 401, 'login_required'));
-const modOnly = (req, res, next) => (isMod(req.user) ? next() : fail(res, 403, 'forbidden'));
+// Mods must have two-step verification on before they can use Kring HQ.
+const modOnly = (req, res, next) => (!isMod(req.user) ? fail(res, 403, 'forbidden') : req.user.role === 'mod' && !req.user.totp_on ? fail(res, 403, 'mod_needs_2fa') : next());
+function notifyMods2fa() {
+  for (const m of all("SELECT id FROM users WHERE role = 'mod' AND totp_on = 0")) {
+    if (!get("SELECT 1 x FROM notifications WHERE user_id = ? AND type = 'staff_2fa' AND created_at > ?", m.id, now() - 7 * DAY)) notify(m.id, null, 'staff_2fa', null, null);
+  }
+}
 const ownerOnly = (req, res, next) => (isOwner(req.user) ? next() : fail(res, 403, 'forbidden'));
 // Banned users may only see their ban, appeal, export or delete their data.
 const BAN_ALLOWED = [/^\/api\/me$/, /^\/api\/logout$/, /^\/api\/appeals/, /^\/api\/me\/export$/, /^\/api\/config$/, /^\/api\/me\/consent$/];
@@ -1178,8 +1184,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', staff_2fa: 'Mods must turn on two-step verification to keep using Kring HQ', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', staff_2fa: 'Mods moeten tweestapsverificatie aanzetten om Kring HQ te blijven gebruiken', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -2223,6 +2229,8 @@ admin.post('/users/:id/warn', (req, res) => {
 admin.post('/users/:id/verify', (req, res) => {
   const u = get('SELECT * FROM users WHERE id = ?', Number(req.params.id));
   if (!u) return fail(res, 404, 'not_found');
+  // Mods can't give themselves (or other staff) a badge; only the owner can.
+  if (!isOwner(req.user) && (u.id === req.user.id || u.role !== 'user')) return fail(res, 403, 'forbidden');
   const on = !!req.body?.verified;
   run('UPDATE users SET verified = ?, verified_label = ? WHERE id = ?', on ? 1 : 0, on ? clean(req.body?.label, 40) || null : null, u.id);
   if (on) notify(u.id, null, 'verified');
@@ -2234,6 +2242,7 @@ admin.post('/users/:id/role', ownerOnly, (req, res) => {
   const role = ['mod', 'user', 'owner'].includes(req.body?.role) ? req.body.role : null;
   if (!u || !role || u.id === req.user.id) return fail(res, 400, 'bad_request');
   run('UPDATE users SET role = ? WHERE id = ?', role, u.id);
+  if (role === 'mod') notifyMods2fa();
   modLog(req.user, 'role → ' + role, '@' + u.username);
   res.json({ ok: true });
 });
@@ -2251,7 +2260,8 @@ admin.post('/users/:id/plus', ownerOnly, (req, res) => {
   modLog(req.user, days ? `Kring+ ${days} days` : 'Kring+ removed', '@' + u.username);
   res.json({ ok: true });
 });
-admin.post('/users/:id/reset-link', (req, res) => {
+// Only the owner can make a password reset link (a mod could otherwise take over someone's account).
+admin.post('/users/:id/reset-link', ownerOnly, (req, res) => {
   const u = targetUser(req, res); if (!u) return;
   const token = crypto.randomBytes(24).toString('hex');
   run('INSERT INTO reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)', sha(token), u.id, now() + DAY);
@@ -2860,6 +2870,8 @@ export class Kring extends DurableObject {
     SPOTIFY_ID = env.SPOTIFY_CLIENT_ID || ''; SPOTIFY_SECRET = env.SPOTIFY_CLIENT_SECRET || '';
     SECRET = meta.get('secret');
     if (!SECRET) { SECRET = crypto.randomBytes(32).toString('hex'); meta.set('secret', SECRET); }
+    // One-time: tell every mod that two-step verification is now required.
+    if (!meta.get('mod2fa_notified')) { try { notifyMods2fa(); meta.set('mod2fa_notified', String(Date.now())); } catch {} }
     ctx.blockConcurrencyWhile(async () => { if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 60e3); });
   }
   async fetch(request) {

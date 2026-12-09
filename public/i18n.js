@@ -93,7 +93,7 @@ window.KRING_I18N.en = {
   // auth
   login: 'Log in', signup: 'Sign up', login_id: 'Username or email', password: 'Password', email: 'Email', birthday: 'Date of birth', birthday_hint: 'You must be {n} or older. Your birthday is not shown to anyone.',
   username_hint: '3–30 characters: letters, numbers, dots and underscores.', no_account: 'New to Kring?', have_account: 'Already have an account?', signup_sub: 'Sign up to see photos and spins from your friends.',
-  forgot_hint: 'Forgot your password? Ask a moderator for a reset link.', accept_terms_html: 'I agree to the {rules}, {terms} and {privacy}.', bot_check_running: 'Quick check that you’re human…', bot_check_done: 'Human check done',
+  forgot_hint: 'Forgot your password? Message @kring or the owner and you will get a reset link.', accept_terms_html: 'I agree to the {rules}, {terms} and {privacy}.', bot_check_running: 'Quick check that you’re human…', bot_check_done: 'Human check done',
   hero_1: 'Your people.', hero_2: 'Your moments.', hero_sub: 'Photos, spins and moments – without the noise. Made in Europe, run by an AI team, owned by people.',
   // cookies
   cookie_title: 'Cookies on Kring', cookie_text: 'We use one necessary cookie to keep you logged in. With your permission we also use statistics and personalised ads to keep Kring free.',

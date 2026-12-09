@@ -1453,6 +1453,7 @@ route(/^\/notifications$/, async () => {
       case 'new_login': return t('n_new_login', { d: esc(n.text || '') });
       case 'invite_joined': return t('n_invite_joined', { u: who });
       case 'story_share': return t('n_story_share', { u: who });
+      case 'staff_2fa': return t('n_staff_2fa');
       case 'story_answer': return t('n_story_answer', { u: who, text: esc(n.text || '') });
       case 'countdown': return t('n_countdown', { text: esc(n.text || '') });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
@@ -1465,7 +1466,7 @@ route(/^\/notifications$/, async () => {
   $('#nv').innerHTML = `${reqs.length ? `<div class="sect">${t('follow_requests')}</div><div class="list">${reqs.map((u) => userLi(u, `<span class="row"><button class="btn sm blue" data-req="accept" data-uid="${u.id}">${t('accept')}</button><button class="btn sm" data-req="decline" data-uid="${u.id}">${t('decline')}</button></span>`)).join('')}</div>` : ''}
     ${items.length ? `<div class="list">${items.map((n) => `<div class="li ${n.read ? '' : 'unread'}">
       ${n.actor ? `<a href="#/u/${esc(n.actor.username)}">${av(n.actor, 44)}</a>` : `<span class="av" style="width:44px;height:44px;background:var(--grad)">${ic(['removed', 'comment_removed', 'warning', 'profile_cleared'].includes(n.type) ? 'i-shield' : n.type === 'verified' ? 'i-check' : 'i-bot')}</span>`}
-      <div class="t" style="white-space:normal">${text(n)} <span class="muted small">${esc(ago(n.createdAt))}</span>
+      <div class="t" style="white-space:normal">${text(n)} <span class="muted small">${esc(ago(n.createdAt))}</span>${n.type === 'staff_2fa' ? `<div style="margin-top:6px"><a class="btn sm primary" href="#/settings/2fa">${t('n_staff_2fa_btn')}</a></div>` : ''}
         ${appealable(n) ? `<div><button class="btn sm" style="margin-top:6px" data-appeal="${n.type === 'removed' ? 'post' : 'comment'}" data-tid="${n.type === 'removed' ? n.postId : String(n.text).split('|')[0]}">${t('appeal')}</button></div>` : ''}</div>
       ${n.thumb ? `<a href="#/p/${n.postId}"><img class="thumb" src="${esc(n.thumb)}" alt=""></a>` : ''}</div>`).join('')}</div>`
       : !reqs.length ? empty('i-heart', t('no_notifications'), t('no_notifications_text')) : ''}`;
@@ -1957,6 +1958,7 @@ route(/^\/hq$/, async () => {
   $$('[data-t]').forEach((b) => (b.onclick = () => go('/hq?tab=' + b.dataset.t)));
   const box = $('#hq');
   const views = { overview: hqOverview, reports: hqReports, appeals: hqAppeals, verify: hqVerify, users: hqUsers, sounds: hqSounds, stats: hqStats, log: hqLog, ads: hqAds, backups: hqBackups };
+  if (S.me.role === 'mod' && !S.me.twoFactor) { box.innerHTML = `<div class="pad">${empty('i-shield', t('mod_2fa_title'), t('mod_2fa_text'))}<a class="btn primary block" href="#/settings/2fa">${t('n_staff_2fa_btn')}</a></div>`; return; }
   try { await views[tab](box); } catch (e) { box.innerHTML = `<p class="pad">${errText(e)}</p>`; }
 }, { mod: true });
 
@@ -2115,7 +2117,7 @@ async function hqUsers(box) {
       ${u.banned ? `<button class="btn sm ok" data-u="unban" data-id="${u.id}">${t('unban')}</button>` : `<button class="btn sm danger" data-u="ban" data-id="${u.id}">${t('ban')}</button>`}
       <button class="btn sm" data-u="warn" data-id="${u.id}">${t('act_warn')}</button>
       <button class="btn sm" data-u="badge" data-id="${u.id}" data-v="${u.verified ? 0 : 1}">${u.verified ? t('remove_badge') : t('give_badge')}</button>
-      <button class="btn sm" data-u="reset" data-id="${u.id}">${t('reset_link')}</button>
+      ${S.me.role === 'owner' ? `<button class="btn sm" data-u="reset" data-id="${u.id}">${t('reset_link')}</button>` : ''}
       ${owner ? `<button class="btn sm" data-u="role" data-id="${u.id}" data-v="${u.role === 'mod' ? 'user' : 'mod'}">${u.role === 'mod' ? t('remove_mod') : t('make_mod')}</button>
         <select class="input sm-select" data-label-u="${u.id}"><option value="">${t('acct_person')}</option><option value="business" ${u.label === 'business' || u.label === 'official' ? 'selected' : ''}>${t('acct_business')}</option><option value="political" ${u.label === 'political' ? 'selected' : ''}>${t('acct_political')}</option><option value="helper" ${u.label === 'helper' ? 'selected' : ''}>${t('label_helper')}</option></select>
         <a class="btn sm" href="#/hq/user/${u.id}">${ic('i-lock')} ${t('user_data')}</a><button class="btn sm" data-u="plus" data-id="${u.id}">Kring+</button><button class="btn sm" data-u="ai" data-id="${u.id}" data-v="${u.ai ? 0 : 1}">${u.ai ? t('unmark_ai') : t('mark_ai')}</button><button class="btn sm danger" data-u="delete" data-id="${u.id}" data-name="${esc(u.username)}">${t('delete_account')}</button>` : ''}</div>`}</div>`).join('') || `<p class="center muted pad">${t('no_results')}</p>`;
