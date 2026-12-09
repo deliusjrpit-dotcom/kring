@@ -774,6 +774,7 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, ?, ?)`, req.user.id, kind, caption, isVideo ? 1 : 0, country, audience, circleId, albumId, unlockAt,
     music ? JSON.stringify(music) : null, aiGenerated, out.media, out.thumb || null, out.width, out.height, out.duration || null, st.list.length ? JSON.stringify(st.list) : null, now());
   const postId = Number(r.lastInsertRowid);
+  indexTags(postId, caption);
   tagUsers({ id: postId }, req.user, [...tagged, ...st.mentions]);
   if (kind === 'moment' && b.viewOnce === '1') run('UPDATE posts SET view_once = 1 WHERE id = ?', postId);
   const duo = b.duoId ? get("SELECT * FROM duos WHERE id = ? AND status = 'active' AND (user_a = ? OR user_b = ?)", Number(b.duoId), req.user.id, req.user.id) : null;
@@ -836,7 +837,8 @@ app.get('/api/feed', auth, (req, res) => {
     const list = cachedRank('foryou:' + me, offset === 0, () => {
       const rows = all(`SELECT p.* FROM posts p JOIN users u ON u.id = p.user_id WHERE p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND u.private = 0
         AND p.user_id != ? AND p.album_id IS NULL AND p.created_at > ? ORDER BY p.created_at DESC LIMIT 500`, me, now() - 45 * DAY);
-      return algo.rank(me, rows.filter((p) => canSee(req.user, p) && !isLocked(req.user, p)));
+      const extra = algo.extraCandidates(me, rows, now() - 14 * DAY).filter((p) => !get('SELECT private FROM users WHERE id = ?', p.user_id)?.private);
+      return algo.rank(me, rows.concat(extra).filter((p) => canSee(req.user, p) && !isLocked(req.user, p)));
     });
     const slice = list.slice(offset, offset + PAGE);
     const posts = slice.map((p) => ({ ...postOut(req.user, p), suggested: p.user_id !== me && !follows(me, p.user_id) }));
@@ -1247,12 +1249,59 @@ app.delete('/api/comments/:id', auth, (req, res) => {
 });
 
 // ---------- users, follows, blocks, search ----------
+// ---------- hashtags ----------
+const normTag = (t) => String(t || '').toLowerCase().replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 40);
+function indexTags(postId, caption, at) { for (const tg of algo.tagsOf(caption)) run('INSERT OR IGNORE INTO hashtags (post_id, tag, created_at) VALUES (?, ?, ?)', postId, tg, at || now()); }
+function indexNewTags() {
+  const from = Number(meta.get('tags_max_id') || 0);
+  const rows = all("SELECT id, caption, created_at FROM posts WHERE id > ? AND caption LIKE '%#%' ORDER BY id LIMIT 2000", from);
+  for (const p of rows) indexTags(p.id, p.caption, p.created_at);
+  const max = get('SELECT MAX(id) m FROM posts')?.m || from; if (rows.length < 2000) meta.set('tags_max_id', max); else meta.set('tags_max_id', rows.at(-1).id);
+}
+app.get('/api/tags/trending', auth, (req, res) => {
+  indexNewTags();
+  res.json({ tags: all("SELECT h.tag, COUNT(*) n FROM hashtags h JOIN posts p ON p.id = h.post_id WHERE h.created_at > ? AND p.audience = 'public' AND p.status = 'ready' GROUP BY h.tag ORDER BY n DESC LIMIT 20", now() - 7 * DAY).map((r) => ({ tag: r.tag, count: r.n })) });
+});
+app.get('/api/tags/search', auth, (req, res) => {
+  const q = normTag(req.query.q); if (!q) return res.json({ tags: [] });
+  indexNewTags();
+  res.json({ tags: all('SELECT tag, COUNT(*) n FROM hashtags WHERE tag LIKE ? GROUP BY tag ORDER BY (tag = ?) DESC, n DESC LIMIT 15', q + '%', q).map((r) => ({ tag: r.tag, count: r.n })) });
+});
+app.get('/api/tags/:tag', auth, (req, res) => {
+  const tag = normTag(req.params.tag); if (!tag) return fail(res, 404, 'not_found');
+  indexNewTags();
+  const sort = req.query.sort === 'recent' ? 'recent' : 'top';
+  const rows = all(`SELECT p.* FROM hashtags h JOIN posts p ON p.id = h.post_id WHERE h.tag = ? AND p.status = 'ready' AND p.kind IN ('photo','reel') AND p.album_id IS NULL ORDER BY p.created_at DESC LIMIT 300`, tag)
+    .filter((p) => canSee(req.user, p) && !isLocked(req.user, p));
+  let list = rows;
+  if (sort === 'top') {
+    const sc = (p) => get('SELECT COUNT(*) n FROM likes WHERE post_id = ?', p.id).n + 3 * get("SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = 'visible'", p.id).n + 4 * get('SELECT COUNT(*) n FROM saves WHERE post_id = ?', p.id).n;
+    list = rows.slice(0, 150).map((p) => ({ p, s: sc(p) / Math.pow(1 + (now() - p.created_at) / (3 * DAY), 0.5) })).sort((a, b) => b.s - a.s).map((x) => x.p);
+  }
+  res.json({ tag, count: get('SELECT COUNT(*) n FROM hashtags WHERE tag = ?', tag).n, following: !!get('SELECT 1 x FROM tag_follows WHERE user_id = ? AND tag = ?', req.user.id, tag),
+    followers: get('SELECT COUNT(*) n FROM tag_follows WHERE tag = ?', tag).n, posts: list.slice(0, 60).map((p) => postOut(req.user, p)) });
+});
+app.post('/api/tags/:tag/follow', auth, (req, res) => {
+  const tag = normTag(req.params.tag); if (!tag) return fail(res, 400, 'bad_request');
+  if (get('SELECT COUNT(*) n FROM tag_follows WHERE user_id = ?', req.user.id).n >= 100) return fail(res, 400, 'too_many');
+  run('INSERT OR IGNORE INTO tag_follows (user_id, tag, created_at) VALUES (?, ?, ?)', req.user.id, tag, now()); algo.forget(req.user.id);
+  for (const k of [...rankCache.keys()]) if (k.endsWith(':' + req.user.id)) rankCache.delete(k);
+  res.json({ following: true });
+});
+app.delete('/api/tags/:tag/follow', auth, (req, res) => {
+  run('DELETE FROM tag_follows WHERE user_id = ? AND tag = ?', req.user.id, normTag(req.params.tag)); algo.forget(req.user.id);
+  for (const k of [...rankCache.keys()]) if (k.endsWith(':' + req.user.id)) rankCache.delete(k);
+  res.json({ following: false });
+});
+app.get('/api/me/tags', auth, (req, res) => res.json({ tags: all('SELECT tag FROM tag_follows WHERE user_id = ? ORDER BY created_at DESC', req.user.id).map((r) => r.tag) }));
 app.get('/api/search', auth, (req, res) => {
   const q = clean(req.query.q, 40).replace(/^@/, '').replace(/[%_]/g, '');
-  if (!q) return res.json({ users: [] });
+  if (!q) return res.json({ users: [], tags: [] });
+  const tq = normTag(q);
+  const tags = tq ? all('SELECT tag, COUNT(*) n FROM hashtags WHERE tag LIKE ? GROUP BY tag ORDER BY (tag = ?) DESC, n DESC LIMIT 6', tq + '%', tq).map((r) => ({ tag: r.tag, count: r.n })) : [];
   const rows = all(`SELECT * FROM users WHERE (username LIKE ? OR display_name LIKE ?) AND (banned_until IS NULL OR banned_until < ?)
     ORDER BY verified DESC, (username = ?) DESC, length(username) LIMIT 25`, q + '%', '%' + q + '%', now(), q.toLowerCase());
-  res.json({ users: rows.filter((u) => !blockedEither(req.user.id, u.id)).map(userOut) });
+  res.json({ users: rows.filter((u) => !blockedEither(req.user.id, u.id)).map(userOut), tags });
 });
 function passport(userId, viewer) {
   const rows = all("SELECT * FROM posts WHERE user_id = ? AND country IS NOT NULL AND status = 'ready'", userId);

@@ -36,6 +36,9 @@ export const CATEGORIES = {
   science: ['science', 'wetenschap', 'space', 'ruimte', 'history', 'geschiedenis', 'geography', 'aardrijkskunde', 'nature science'],
   europe: ['europe', 'europa', 'eu', 'netherlands', 'nederland', 'germany', 'deutschland', 'france', 'spain', 'italy', 'balkan'],
 };
+// Which categories a caption is about (hashtags and plain words).
+const WORD_CAT = new Map(); for (const [k, ws] of Object.entries(CATEGORIES)) for (const w of ws) if (!WORD_CAT.has(w)) WORD_CAT.set(w, k);
+const catsOf = (caption) => { const out = new Set(); for (const w of String(caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/)) { const c = WORD_CAT.get(w); if (c) out.add(c); } return out; };
 const catWords = (keys) => new Set((keys || []).flatMap((k) => CATEGORIES[k] || []));
 function profile(userId) {
   const c = cache.get(userId);
@@ -57,7 +60,7 @@ function profile(userId) {
   // mutual follows are extra close
   for (const r of all("SELECT a.followee_id id FROM follows a JOIN follows b ON b.follower_id = a.followee_id AND b.followee_id = a.follower_id WHERE a.follower_id = ? AND a.status = 'accepted' AND b.status = 'accepted'", userId)) add(r.id, 4);
 
-  const countries = new Map(), tags = new Map();
+  const countries = new Map(), tags = new Map(), cats = new Map();
   const liked = all(`SELECT p.country, p.caption, w FROM (
       SELECT post_id, 1.0 w FROM likes WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 2.0 FROM saves WHERE user_id = ? AND created_at > ?
@@ -72,24 +75,41 @@ function profile(userId) {
   for (const r of liked) {
     if (r.country) countries.set(r.country, (countries.get(r.country) || 0) + r.w);
     for (const t of tagsOf(r.caption)) tags.set(t, (tags.get(t) || 0) + r.w);
+    for (const c of catsOf(r.caption)) cats.set(c, (cats.get(c) || 0) + r.w); // learned categories generalise beyond one exact hashtag
   }
   const me = get('SELECT country FROM users WHERE id = ?', userId);
   if (me?.country) countries.set(me.country, (countries.get(me.country) || 0) + 1);
   const norm = (m) => { const max = Math.max(1, ...m.values()); for (const [k, v] of m) m.set(k, Math.max(-0.5, v / max)); return m; };
   const raw = { close: new Map(close), countries: new Map(countries), tags: new Map(tags) };
   let picked = []; try { picked = JSON.parse(get('SELECT picked_interests FROM users WHERE id = ?', userId)?.picked_interests || '[]'); } catch {}
-  const p = { picked, pickedWords: catWords(picked), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
+  const pickedWords = catWords(picked);
+  for (const r of all('SELECT tag FROM tag_follows WHERE user_id = ?', userId)) pickedWords.add(r.tag); // followed hashtags count like ticked interests
+  const p = { picked, pickedWords, cats: norm(cats), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
   cache.set(userId, { at: Date.now(), profile: p });
   return p;
 }
 const forget = (userId) => cache.delete(userId);
 
+// Counts for many posts at once (5 queries per feed instead of 5 per post).
+let QC = null;
+function loadCounts(ids) {
+  if (!ids.length) { QC = new Map(); return; }
+  const m = new Map(ids.map((id) => [id, { likes: 0, comments: 0, saves: 0, reposts: 0, n: 0, c: 0 }]));
+  const inq = ids.map(() => '?').join(',');
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM likes WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).likes = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM comments WHERE status = 'visible' AND post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).comments = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM saves WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).saves = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n FROM reposts WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) m.get(r.id).reposts = r.n;
+  for (const r of all(`SELECT post_id id, COUNT(*) n, SUM(completed) c FROM views WHERE post_id IN (${inq}) GROUP BY post_id`, ...ids)) { const x = m.get(r.id); x.n = r.n; x.c = r.c || 0; }
+  QC = m;
+}
 function quality(p) {
-  const likes = get('SELECT COUNT(*) n FROM likes WHERE post_id = ?', p.id).n;
-  const comments = get('SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = ?', p.id, 'visible').n;
-  const saves = get('SELECT COUNT(*) n FROM saves WHERE post_id = ?', p.id).n;
-  const reposts = get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n;
-  const v = get('SELECT COUNT(*) n, SUM(completed) c FROM views WHERE post_id = ?', p.id);
+  const qc = QC?.get(p.id);
+  const likes = qc ? qc.likes : get('SELECT COUNT(*) n FROM likes WHERE post_id = ?', p.id).n;
+  const comments = qc ? qc.comments : get('SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = ?', p.id, 'visible').n;
+  const saves = qc ? qc.saves : get('SELECT COUNT(*) n FROM saves WHERE post_id = ?', p.id).n;
+  const reposts = qc ? qc.reposts : get('SELECT COUNT(*) n FROM reposts WHERE post_id = ?', p.id).n;
+  const v = qc ? { n: qc.n, c: qc.c } : get('SELECT COUNT(*) n, SUM(completed) c FROM views WHERE post_id = ?', p.id);
   const views = Math.max(v.n, likes + comments, 1);
   const engagement = (likes + comments * 3 + saves * 4 + reposts * 5) / views; // per view, so small creators get a fair chance
   const watch = p.is_video && v.n >= 3 ? (v.c || 0) / v.n : 0.5;
@@ -98,18 +118,20 @@ function quality(p) {
 
 function score(userId, prof, p, { followingFeed = false } = {}) {
   const hours = Math.max(0, (Date.now() - p.created_at) / HOUR);
-  const fresh = 1 / Math.pow(1 + hours / (followingFeed ? 18 : 30), 1.2);
+  const fresh = 1 / Math.pow(1 + hours / (followingFeed ? 18 : (globalThis.__KRING_W?.freshH ?? 72)), 1.2);
   const q = quality(p);
   const close = prof.close.get(p.user_id) || 0;
   let interest = 0;
   if (p.country) interest += (prof.countries.get(p.country) || 0) * 0.6;
   for (const t of tagsOf(p.caption)) interest = Math.max(interest, (prof.tags.get(t) || 0));
   // Categories the person ticked themselves count as a strong interest.
-  if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, 0.85); }
-  const seenPenalty = prof.seen.has(p.id) ? 0.35 : 1;
+  for (const c of catsOf(p.caption)) interest = Math.max(interest, (prof.cats?.get(c) || 0) * 0.9);
+  if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, globalThis.__KRING_W?.picked ?? 1); }
+  const seenPenalty = prof.seen.has(p.id) ? (globalThis.__KRING_W?.seen ?? 0.15) : 1;
   const own = p.user_id === userId ? 0.6 : 1;
   const aiMade = p.ai_generated || p.ai_detected >= 0.8 ? (followingFeed ? 0.85 : 0.5) : 1; // AI-made content is boosted less
-  const s = (0.35 + close * 0.9 + interest * 0.6 + q.score * 0.8 + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
+  const W = globalThis.__KRING_W || {}; // weights can be tried out in tools/sim/simulate.mjs
+  const s = (0.35 + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
   return s * (0.9 + Math.random() * 0.2); // a little randomness keeps the feed alive
 }
 
@@ -118,7 +140,10 @@ function rank(userId, posts, opts = {}) {
   const prof = profile(userId);
   const pref = get('SELECT hide_ai, less_politics FROM users WHERE id = ?', userId) || {};
   posts = posts.filter((p) => !(pref.hide_ai && (p.ai_generated || p.ai_detected >= 0.8)) && !(pref.less_politics && p.political && !opts.followingFeed));
+  const ids = [...new Set(posts.map((p) => p.id))];
+  for (let i = 0; i < ids.length; i += 400) { loadCounts(ids.slice(i, i + 400)); if (i === 0 && ids.length > 400) { const first = QC; loadCounts(ids.slice(400)); for (const [k, v] of first) QC.set(k, v); break; } }
   const scored = posts.map((p) => ({ p, s: score(userId, prof, p, opts) })).sort((a, b) => b.s - a.s);
+  QC = null;
   const out = [], hold = [];
   for (const it of scored) {
     const last2 = out.slice(-2).map((x) => x.p.user_id);
@@ -137,4 +162,20 @@ function interests(userId) {
     countries: top(p.raw.countries, 10).map(([k, v]) => ({ code: k, score: Math.round(v * 10) / 10 })),
     people: top(p.raw.close, 8).map(([id, v]) => ({ id, score: Math.round(v * 10) / 10 })) };
 }
-export { rank, forget, tagsOf, interests };
+// Extra candidates for For you: besides the newest posts, older (up to 14 days) unseen posts about the person's
+// favourite categories, so good matching posts don't drop out just because many new posts arrived.
+function interestWords(userId, max = 12) {
+  const prof = profile(userId);
+  const topCats = [...prof.cats.entries()].filter(([, v]) => v > 0.2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
+  const cats = [...new Set([...prof.picked, ...topCats])];
+  return cats.flatMap((c) => (CATEGORIES[c] || []).slice(0, 4)).slice(0, max);
+}
+function extraCandidates(userId, base, sinceMs, limit = 250) {
+  const words = interestWords(userId); if (!words.length) return [];
+  const have = new Set(base.map((p) => p.id));
+  const where = words.map(() => 'lower(p.caption) LIKE ?').join(' OR ');
+  const rows = all(`SELECT p.* FROM posts p WHERE p.user_id != ? AND p.created_at > ? AND p.kind IN ('photo','reel') AND p.status = 'ready' AND p.audience = 'public' AND p.album_id IS NULL
+    AND (${where}) AND p.id NOT IN (SELECT post_id FROM views WHERE user_id = ?) ORDER BY p.created_at DESC LIMIT ${Number(limit)}`, userId, sinceMs, ...words.map((w) => '%' + w + '%'), userId);
+  return rows.filter((p) => !have.has(p.id));
+}
+export { rank, forget, tagsOf, interests, extraCandidates };

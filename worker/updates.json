@@ -83,5 +83,45 @@
         "nl": "Vlag-emoji werken nu op Windows"
       }
     ]
+  },
+  {
+    "id": "2026-12-09c",
+    "date": "9 December 2026",
+    "title": {
+      "en": "Hashtags & a smarter feed",
+      "nl": "Hashtags & een slimmere feed"
+    },
+    "items": [
+      {
+        "emoji": "#️⃣",
+        "en": "Tap any hashtag to see all its posts",
+        "nl": "Tik op een hashtag voor alle posts"
+      },
+      {
+        "emoji": "➕",
+        "en": "Follow hashtags to see more of them",
+        "nl": "Volg hashtags om er meer van te zien"
+      },
+      {
+        "emoji": "🔥",
+        "en": "Trending hashtags on Explore",
+        "nl": "Trending hashtags op Ontdekken"
+      },
+      {
+        "emoji": "💡",
+        "en": "Hashtag suggestions while you type",
+        "nl": "Hashtag-suggesties tijdens het typen"
+      },
+      {
+        "emoji": "🎯",
+        "en": "For you learns faster what you like",
+        "nl": "Voor jou leert sneller wat je leuk vindt"
+      },
+      {
+        "emoji": "⚡",
+        "en": "Feeds load about 5x faster",
+        "nl": "Feeds laden ongeveer 5x sneller"
+      }
+    ]
   }
 ]

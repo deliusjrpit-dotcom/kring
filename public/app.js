@@ -125,6 +125,7 @@ function nameTag(u, { display = false } = {}) {
 function richText(s) {
   return esc(s)
     .replace(/(^|[\s(])@([a-z0-9._]{3,30})/gi, (m, p, u) => `${p}<a href="#/u/${u.toLowerCase()}">@${u}</a>`)
+    .replace(/(^|[\s(])#([\p{L}\p{N}_]{2,40})/gu, (m, p, tg) => `${p}<a class="htag" href="#/tag/${encodeURIComponent(tg.toLowerCase())}">#${tg}</a>`)
     .replace(/(^|\s)(https:\/\/[^\s<]{4,200})/g, (m, p, u) => `${p}<a href="${u}" target="_blank" rel="noopener nofollow ugc">${u.replace(/^https:\/\//, '').slice(0, 40)}</a>`);
 }
 const go = (h) => { location.hash = h; };
@@ -640,8 +641,8 @@ function cdText(at) {
 }
 setInterval(() => { for (const el of document.querySelectorAll('[data-cd]')) el.textContent = cdText(Number(el.dataset.cd)); }, 1000);
 function stickerHTML(s, i, { post = null, edit = false } = {}) {
-  const tag = (s.type === 'mention' || s.type === 'post') && !edit ? 'a' : 'div';
-  const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'post' && !edit ? ` href="#/p/${Number(s.pid)}"` : '';
+  const tag = (s.type === 'mention' || s.type === 'post' || s.type === 'hashtag') && !edit ? 'a' : 'div';
+  const href = s.type === 'mention' && !edit ? ` href="#/u/${esc(s.text)}"` : s.type === 'post' && !edit ? ` href="#/p/${Number(s.pid)}"` : s.type === 'hashtag' && !edit ? ` href="#/tag/${encodeURIComponent(String(s.text).toLowerCase())}"` : '';
   return `<${tag} class="stk stk-${s.type} st${s.style || 0}" data-stk="${i}"${href} style="left:${s.x * 100}%;top:${s.y * 100}%;transform:translate(-50%,-50%) rotate(${s.rot || 0}deg) scale(${s.scale || 1})">${stickerInner(s, post)}${edit ? `<button class="stk-x" data-stkx="${i}" aria-label="${t('delete')}">×</button>` : ''}</${tag}>`;
 }
 // Screenshot alerts: computers report the screenshot key; phones don't tell websites, so this only works there.
@@ -787,9 +788,20 @@ function stepMoment(d) {
 }
 
 // ---------------------------------------------------------------- EXPLORE
+route(/^\/tag\/([^/]+)$/, async (raw) => {
+  const tag = decodeURIComponent(raw), sort = S.query.get('sort') || 'top';
+  shell(topbar('#' + tag) + '<div id="tv"><div class="spin"></div></div>', { wide: true });
+  let d; try { d = await api(`/api/tags/${encodeURIComponent(tag)}?sort=${sort}`); } catch (e) { $('#tv').innerHTML = `<p class="pad">${errText(e)}</p>`; return; }
+  $('#tv').innerHTML = `<div class="tag-head"><span class="tag-big">#</span><div class="grow"><h2>#${esc(d.tag)}</h2><small class="muted">${t('tag_posts', { n: nf(d.count) })} · ${t('tag_followers', { n: nf(d.followers) })}</small></div>
+      <button class="btn ${d.following ? '' : 'primary'}" id="tfol">${t(d.following ? 'following' : 'follow')}</button></div>
+    <div class="seg" style="margin:0 16px 12px"><button data-s="top" class="${sort === 'top' ? 'on' : ''}">${t('tag_top')}</button><button data-s="recent" class="${sort === 'recent' ? 'on' : ''}">${t('tag_recent')}</button></div>
+    ${d.posts.length ? `<div class="grid3 explore-grid">${d.posts.map(gridCell).join('')}</div>` : empty('i-hash', t('tag_empty'), t('tag_empty_text'))}`;
+  $$('[data-s]').forEach((b) => (b.onclick = () => go(`/tag/${encodeURIComponent(tag)}?sort=${b.dataset.s}`)));
+  $('#tfol').onclick = async (e) => { const on = !d.following; try { await api(`/api/tags/${encodeURIComponent(tag)}/follow`, { method: on ? 'POST' : 'DELETE' }); d.following = on; e.target.textContent = t(on ? 'following' : 'follow'); e.target.classList.toggle('primary', !on); toast(t(on ? 'tag_followed' : 'tag_unfollowed', { t: tag })); } catch (err) { toast(errText(err)); } };
+});
 route(/^\/explore$/, async () => {
   const v = shell(`<header class="topbar"><div class="grow" style="position:relative"><input class="input" id="q" type="search" placeholder="${t('search')}" autocomplete="off" aria-label="${t('search')}" style="min-height:42px;padding-left:40px"><span style="position:absolute;left:12px;top:10px;color:var(--mut)">${ic('i-search')}</span></div></header>
-    <div id="results"></div><div id="grid" class="grid3 explore-grid"></div><div id="sent" class="load-more"><div class="spin"></div></div>`, { wide: true });
+    <div id="results"></div><div id="trend" class="trend-row"></div><div id="grid" class="grid3 explore-grid"></div><div id="sent" class="load-more"><div class="spin"></div></div>`, { wide: true });
   let offset = 0, done = false;
   const load = async () => {
     if (done) return;
@@ -800,14 +812,17 @@ route(/^\/explore$/, async () => {
     } catch { done = true; $('#sent').innerHTML = ''; }
   };
   await load();
+  api('/api/tags/trending').then(({ tags }) => { if (tags.length && $('#trend')) $('#trend').innerHTML = `<b>${t('trending')}</b>${tags.slice(0, 12).map((x) => `<a class="chip" href="#/tag/${encodeURIComponent(x.tag)}">#${esc(x.tag)}</a>`).join('')}`; }).catch(() => {});
   const stopInf = infinite($('#sent'), load);
   let tm;
   $('#q').oninput = (e) => {
     clearTimeout(tm); const q = e.target.value.trim();
-    $('#grid').hidden = !!q; $('#sent').hidden = !!q;
+    $('#grid').hidden = !!q; $('#sent').hidden = !!q; $('#trend').hidden = !!q;
     if (!q) { $('#results').innerHTML = ''; return; }
     tm = setTimeout(async () => {
-      try { const { users } = await api('/api/search?q=' + encodeURIComponent(q)); $('#results').innerHTML = users.length ? `<div class="list">${users.map(userLi).join('')}</div>` : `<p class="center muted pad">${t('no_results')}</p>`; } catch {}
+      try { const { users, tags = [] } = await api('/api/search?q=' + encodeURIComponent(q));
+        const tagHtml = tags.map((x) => `<a class="li" href="#/tag/${encodeURIComponent(x.tag)}"><span class="av tag-av">#</span><div class="t"><b>#${esc(x.tag)}</b><small>${t('tag_posts', { n: nf(x.count) })}</small></div></a>`).join('');
+        $('#results').innerHTML = users.length || tags.length ? `<div class="list">${q.startsWith('#') ? tagHtml + users.map(userLi).join('') : users.map(userLi).join('') + tagHtml}</div>` : `<p class="center muted pad">${t('no_results')}</p>`; } catch {}
     }, 220);
   };
   return stopInf;
@@ -1806,6 +1821,7 @@ route(/^\/settings\/interests$/, async () => {
   const picked = new Set(d.picked || []);
   $('#iv').innerHTML = `<h4 style="margin-top:0">${t('pick_title')}</h4><p class="muted small" style="margin-top:0">${t('pick_text')}</p>
     <div class="cat-grid" id="cats">${(d.categories || []).map((k) => `<button class="cat ${picked.has(k) ? 'on' : ''}" data-cat="${k}">${CAT_EMOJI[k] || '•'} ${t('cat_' + k)}</button>`).join('')}</div>
+    <h4>${t('followed_tags')}</h4><div id="ftags"><span class="muted small">…</span></div>
     <p class="muted" style="margin-top:18px">${t('interests_text')}</p>
     <h4>${t('interests_tags')}</h4>${chips(d.tags, (x) => `<span class="chip">#${esc(x.tag)}</span>`)}
     <h4>${t('interests_countries')}</h4>${chips(d.countries, (x) => `<span class="chip">${flag(x.code, 16)} ${esc(countryName(x.code))}</span>`)}
@@ -1813,6 +1829,7 @@ route(/^\/settings\/interests$/, async () => {
     <div class="eu-note"><p>${t(d.personalisedAds ? 'interests_ads_on' : 'interests_ads_off')}</p><button class="btn sm" id="ck">${t('cookie_settings')}</button></div>
     <button class="btn block danger" id="reset">${t('interests_reset')}</button>
     <p class="hint">${t('interests_reset_hint')}</p>`;
+  api('/api/me/tags').then(({ tags }) => { $('#ftags').innerHTML = tags.length ? `<div class="chips">${tags.map((tg) => `<a class="chip" href="#/tag/${encodeURIComponent(tg)}">#${esc(tg)}</a>`).join('')}</div>` : `<p class="muted small">${t('followed_tags_none')}</p>`; }).catch(() => {});
   $('#cats').onclick = async (e) => { const b = e.target.closest('[data-cat]'); if (!b) return; const k = b.dataset.cat; picked.has(k) ? picked.delete(k) : picked.add(k); b.classList.toggle('on');
     try { await api('/api/me/interests/picked', { method: 'PUT', body: { picked: [...picked] } }); } catch (err) { toast(errText(err)); } };
   $('#ck').onclick = () => cookieSheet();
@@ -2392,6 +2409,22 @@ const CAT_EMOJI = { music: '🎵', sport: '⚽', gaming: '🎮', travel: '✈️
 const evq = []; let evT = null;
 function track(kind, data) { evq.push({ kind, ...data }); clearTimeout(evT); evT = setTimeout(() => { const events = evq.splice(0); if (events.length && S.me) api('/api/events', { method: 'POST', body: { events } }).catch(() => {}); }, 2000); }
 addEventListener('hashchange', () => { const h = location.hash; let m; if ((m = h.match(/^#\/p\/(\d+)/))) track('open', { postId: Number(m[1]) }); });
+// ---------- hashtag suggestions while typing a caption ----------
+{ let tm = null;
+  document.addEventListener('input', (e) => {
+    const ta = e.target; if (ta.id !== 'cap') return;
+    clearTimeout(tm); let box = ta.parentElement.querySelector('.tag-sugg');
+    const m = ta.value.slice(0, ta.selectionStart).match(/#([\p{L}\p{N}_]{1,40})$/u);
+    if (!m) { box?.remove(); return; }
+    tm = setTimeout(async () => {
+      const { tags } = await api('/api/tags/search?q=' + encodeURIComponent(m[1])).catch(() => ({ tags: [] }));
+      if (!box) { box = document.createElement('div'); box.className = 'tag-sugg'; ta.after(box); }
+      if (!tags.length) { box.remove(); return; }
+      box.innerHTML = tags.slice(0, 8).map((x) => `<button type="button" class="chip" data-tg="${esc(x.tag)}">#${esc(x.tag)} <small>${nf(x.count)}</small></button>`).join('');
+      box.onclick = (ev) => { const b = ev.target.closest('[data-tg]'); if (!b) return; const pos = ta.selectionStart, before = ta.value.slice(0, pos).replace(/#[\p{L}\p{N}_]*$/u, '#' + b.dataset.tg + ' '); ta.value = before + ta.value.slice(pos); ta.focus(); ta.selectionStart = ta.selectionEnd = before.length; ta.dispatchEvent(new Event('input', { bubbles: true })); box.remove(); };
+    }, 200);
+  });
+}
 // ---------- phone notifications ----------
 // Notifications are on by default: right after the first tap in the app we ask the browser once (it requires a tap).
 addEventListener('pointerup', () => { setTimeout(() => { if (S.me && pushSupported() && Notification.permission === 'default' && !LS.get('kring-push-asked', 0) && !document.querySelector('.sheet')) { LS.set('kring-push-asked', 1); enablePush(); } }, 400); }, { once: true });

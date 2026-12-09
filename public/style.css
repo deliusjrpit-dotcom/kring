@@ -704,3 +704,12 @@ code.secret { display: block; padding: 10px; border-radius: 10px; background: va
 .chain-btn { border: 0; border-radius: 999px; padding: 6px 14px; background: var(--grad); color: #fff; font: 700 13px/1 inherit; cursor: pointer; }
 .has-reply .mv-music { bottom: calc(76px + var(--safe-b, 0px)) !important; }
 .preview .stk-frame img, .preview .stk-frame video { max-height: none; width: 100%; height: 100%; object-fit: cover; }
+/* hashtags */
+a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
+.trend-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 16px 12px; } .trend-row b { margin-right: 4px; }
+.trend-row .chip, .tag-sugg .chip { text-decoration: none; color: var(--ink); }
+.tag-head { display: flex; align-items: center; gap: 14px; padding: 16px; }
+.tag-head h2 { margin: 0 0 2px; font-size: 22px; }
+.tag-big, .tag-av { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--grad); color: #fff; font: 800 32px/1 inherit; flex: none; }
+.tag-av { width: 40px; height: 40px; font-size: 20px; }
+.tag-sugg { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .tag-sugg small { color: var(--mut); margin-left: 2px; }

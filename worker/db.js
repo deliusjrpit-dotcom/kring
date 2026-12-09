@@ -299,6 +299,19 @@ CREATE TABLE IF NOT EXISTS interactions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS interactions_user ON interactions(user_id, created_at);
+CREATE TABLE IF NOT EXISTS hashtags (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, tag)
+);
+CREATE INDEX IF NOT EXISTS hashtags_tag ON hashtags(tag, created_at);
+CREATE TABLE IF NOT EXISTS tag_follows (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, tag)
+);
 CREATE TABLE IF NOT EXISTS curated (
   source TEXT PRIMARY KEY,      -- e.g. commons:File:Cat Plays.webm
   post_id INTEGER,
