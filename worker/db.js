@@ -336,6 +336,15 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id, id);
+CREATE TABLE IF NOT EXISTS content_index (
+  post_id INTEGER PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+  category TEXT,               -- one of the algorithm's categories
+  topics TEXT NOT NULL,        -- JSON list of specific topics, most specific first (e.g. ["piano","classical music"])
+  description TEXT,            -- one short neutral sentence about what is in the post
+  youth_ok INTEGER NOT NULL DEFAULT 1,
+  model TEXT,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS translations (
   k TEXT PRIMARY KEY,           -- sha of text + target language
   text TEXT NOT NULL,

@@ -61,7 +61,7 @@ function profile(userId) {
   for (const r of all("SELECT a.followee_id id FROM follows a JOIN follows b ON b.follower_id = a.followee_id AND b.followee_id = a.follower_id WHERE a.follower_id = ? AND a.status = 'accepted' AND b.status = 'accepted'", userId)) add(r.id, 4);
 
   const countries = new Map(), tags = new Map(), cats = new Map();
-  const liked = all(`SELECT p.country, p.caption, w FROM (
+  const liked = all(`SELECT p.id, p.country, p.caption, w FROM (
       SELECT post_id, 1.0 w FROM likes WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 2.0 FROM saves WHERE user_id = ? AND created_at > ?
       UNION ALL SELECT post_id, 1.5 FROM comments WHERE user_id = ? AND created_at > ?
@@ -69,10 +69,14 @@ function profile(userId) {
       UNION ALL SELECT post_id, 2.5 FROM reposts WHERE user_id = ? AND created_at > ?
     ) x JOIN posts p ON p.id = x.post_id WHERE 1 = 1 AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = 'political')`, userId, since, userId, since, userId, since, userId, since, userId, since);
   // Rewatched, skipped and shared posts (separate queries: SQLite limits how many SELECTs one query may join).
-  liked.push(...all('SELECT p.country, p.caption, 1.0 + MIN(v.loops, 5) * 0.5 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.loops > 0 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
-  liked.push(...all('SELECT p.country, p.caption, -0.8 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
-  liked.push(...all("SELECT p.country, p.caption, 2.0 w FROM interactions i JOIN posts p ON p.id = i.post_id WHERE i.user_id = ? AND i.kind = 'share' AND i.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = 'political')", userId, since));
+  liked.push(...all('SELECT p.id, p.country, p.caption, 1.0 + MIN(v.loops, 5) * 0.5 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.loops > 0 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
+  liked.push(...all('SELECT p.id, p.country, p.caption, -0.8 w FROM views v JOIN posts p ON p.id = v.post_id WHERE v.user_id = ? AND v.skipped = 1 AND v.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = \'political\')', userId, since));
+  liked.push(...all("SELECT p.id, p.country, p.caption, 2.0 w FROM interactions i JOIN posts p ON p.id = i.post_id WHERE i.user_id = ? AND i.kind = 'share' AND i.created_at > ? AND p.political = 0 AND p.user_id NOT IN (SELECT id FROM users WHERE account_label = 'political')", userId, since));
+  const topics = new Map(), known = loadTopics([...new Set(liked.map((r) => r.id))]);
   for (const r of liked) {
+    // What the post is really about (AI content index): the strongest signal. Specific topics count most.
+    const ci = known.get(r.id);
+    if (ci) { ci.topics.forEach((t, i) => topics.set(t, (topics.get(t) || 0) + r.w * (i === 0 ? 1 : i === 1 ? 0.8 : 0.55))); if (ci.cat) cats.set(ci.cat, (cats.get(ci.cat) || 0) + r.w * 0.8); }
     if (r.country) countries.set(r.country, (countries.get(r.country) || 0) + r.w);
     for (const t of tagsOf(r.caption)) tags.set(t, (tags.get(t) || 0) + r.w);
     for (const c of catsOf(r.caption)) cats.set(c, (cats.get(c) || 0) + r.w); // learned categories generalise beyond one exact hashtag
@@ -84,14 +88,25 @@ function profile(userId) {
   let picked = []; try { picked = JSON.parse(get('SELECT picked_interests FROM users WHERE id = ?', userId)?.picked_interests || '[]'); } catch {}
   const pickedWords = catWords(picked);
   for (const r of all('SELECT tag FROM tag_follows WHERE user_id = ?', userId)) pickedWords.add(r.tag); // followed hashtags count like ticked interests
-  const p = { picked, pickedWords, cats: norm(cats), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
+  const p = { picked, pickedWords, topics: norm(topics), cats: norm(cats), raw, close: norm(close), countries: norm(countries), tags: norm(tags), seen: new Set(all('SELECT post_id FROM views WHERE user_id = ? AND created_at > ?', userId, Date.now() - 7 * 24 * HOUR).map((r) => r.post_id)) };
   cache.set(userId, { at: Date.now(), profile: p });
   return p;
 }
 const forget = (userId) => cache.delete(userId);
 
 // Counts for many posts at once (5 queries per feed instead of 5 per post).
-let QC = null;
+let QC = null, TOPICS = new Map();
+// Topics + category from the AI content index, for many posts at once.
+function loadTopics(ids, into = new Map()) {
+  for (let i = 0; i < ids.length; i += 400) {
+    const part = ids.slice(i, i + 400); if (!part.length) continue;
+    for (const r of all(`SELECT post_id, category, topics FROM content_index WHERE post_id IN (${part.map(() => '?').join(',')})`, ...part)) {
+      let t = []; try { t = JSON.parse(r.topics || '[]'); } catch {}
+      into.set(r.post_id, { cat: r.category, topics: t.slice(0, 8) });
+    }
+  }
+  return into;
+}
 function loadCounts(ids) {
   if (!ids.length) { QC = new Map(); return; }
   const m = new Map(ids.map((id) => [id, { likes: 0, comments: 0, saves: 0, reposts: 0, n: 0, c: 0 }]));
@@ -127,6 +142,13 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   // Categories the person ticked themselves count as a strong interest.
   for (const c of catsOf(p.caption)) interest = Math.max(interest, (prof.cats?.get(c) || 0) * 0.9);
   if (prof.pickedWords?.size) { const words = String(p.caption || '').toLowerCase().split(/[^a-z0-9à-ÿ]+/); if (words.some((w) => prof.pickedWords.has(w))) interest = Math.max(interest, CUR_W?.picked ?? 1); }
+  // Content understanding: does this person like what the post is about (piano, skateboarding, cats…)?
+  let topic = 0; const ci = TOPICS.get(p.id);
+  if (ci) {
+    ci.topics.forEach((t, i) => { topic = Math.max(topic, (prof.topics?.get(t) || 0) * (i === 0 ? 1 : i === 1 ? 0.85 : 0.65)); });
+    if (ci.cat) { if (prof.picked?.includes(ci.cat)) topic = Math.max(topic, CUR_W?.picked ?? 1); topic = Math.max(topic, (prof.cats?.get(ci.cat) || 0) * 0.7); }
+    if (ci.topics.some((t) => prof.pickedWords?.has(t))) topic = Math.max(topic, CUR_W?.picked ?? 1);
+  }
   const seenPenalty = prof.seen.has(p.id) ? (CUR_W?.seen ?? 0.15) : 1;
   const own = p.user_id === userId ? 0.6 : 1;
   const aiMade = p.ai_generated || p.ai_detected >= 0.8 ? (followingFeed ? 0.85 : 0.5) : 1; // AI-made content is boosted less
@@ -134,7 +156,7 @@ function score(userId, prof, p, { followingFeed = false } = {}) {
   // Politics: political posts and posts by political accounts are shown, but never boosted – not by likes,
   // closeness, interests or how well they do. They get the same neutral score for everyone (only freshness counts).
   if (p.political || POLITICAL?.has(p.user_id)) return 0.6 * fresh * seenPenalty * own * (0.9 + Math.random() * 0.2);
-  const s = (0.35 + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
+  const s = (0.35 + topic * (W.topic ?? 1.8) + close * (W.close ?? 0.5) + interest * (W.interest ?? 1.4) + q.score * (W.quality ?? 0.8) + Math.log10(1 + q.raw) * 0.25) * fresh * seenPenalty * own * aiMade;
   return s * (0.9 + Math.random() * 0.2); // a little randomness keeps the feed alive
 }
 
@@ -157,7 +179,7 @@ function rank(userId, posts, opts = {}) {
   const pref = get('SELECT hide_ai, less_politics FROM users WHERE id = ?', userId) || {};
   posts = posts.filter((p) => !(pref.hide_ai && (p.ai_generated || p.ai_detected >= 0.8)) && !(pref.less_politics && p.political && !opts.followingFeed));
   const ids = [...new Set(posts.map((p) => p.id))];
-  for (let i = 0; i < ids.length; i += 400) { loadCounts(ids.slice(i, i + 400)); if (i === 0 && ids.length > 400) { const first = QC; loadCounts(ids.slice(400)); for (const [k, v] of first) QC.set(k, v); break; } }
+  TOPICS = loadTopics(ids); for (let i = 0; i < ids.length; i += 400) { loadCounts(ids.slice(i, i + 400)); if (i === 0 && ids.length > 400) { const first = QC; loadCounts(ids.slice(400)); for (const [k, v] of first) QC.set(k, v); break; } }
   const scored = posts.map((p) => ({ p, s: score(userId, prof, p, opts) })).sort((a, b) => b.s - a.s);
   QC = null;
   const out = [], hold = [];

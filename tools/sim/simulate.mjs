@@ -43,10 +43,12 @@ const posts = new Map(); let postId = 0;
 function makePost(c, at) {
   const cat = rand() < 0.8 ? pick([...c.likes]) : pick(CATS);
   const words = algo.CATEGORIES[cat];
-  const caption = `${pick(['Look at this', 'Today', 'Weekend vibes', 'New', 'Wow'])} #${pick(words)} #${pick(words)}`;
+  // NOTAGS=1: most real people don't use hashtags. INDEX=1: the AI content index files every post (topics + category).
+  const caption = process.env.NOTAGS ? pick(['Look at this', 'Today', 'Weekend vibes', 'New', 'Wow', '🔥', 'haha']) : `${pick(['Look at this', 'Today', 'Weekend vibes', 'New', 'Wow'])} #${pick(words)} #${pick(words)}`;
   const id = ++postId, quality = Math.min(1, Math.max(0, 0.5 + (rand() - 0.5) * 0.8)), reel = rand() < 0.5;
   run(`INSERT INTO posts (id, user_id, kind, caption, media, is_video, country, audience, status, created_at) VALUES (?, ?, ?, ?, 'x.jpg', ?, ?, 'public', 'ready', ?)`,
     id, c.id, reel ? 'reel' : 'photo', caption, reel ? 1 : 0, c.country, at);
+  if (process.env.INDEX) run('INSERT INTO content_index (post_id, category, topics, youth_ok, created_at) VALUES (?, ?, ?, 1, ?)', id, cat, JSON.stringify([words[Math.floor(rand() * words.length)], words[0]]), at);
   posts.set(id, { id, cat, quality, reel, author: c.id });
 }
 

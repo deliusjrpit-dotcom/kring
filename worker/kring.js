@@ -2780,7 +2780,7 @@ const FUN_CATS = ['Videos of dogs', 'Videos of cats', 'Videos of kittens', 'Vide
   'Videos of fireworks', 'Videos of roller coasters', 'Videos of slow motion', 'Slow motion videos', 'Videos of motocross', 'Videos of drifting', 'Videos of snowboarding', 'Videos of surfing', 'Videos of street performers', 'Videos of juggling',
   'Videos of otters', 'Videos of red pandas', 'Videos of foxes', 'Videos of meerkats', 'Videos of parrots', 'Videos of penguins', 'Videos of seals', 'Videos of goats', 'Videos of dominoes', 'Videos of soap bubbles',
   'Videos of rockets', 'Videos of lightning', 'Videos of auroras', 'Drone videos', 'Time-lapse videos of cities', 'Videos of hot air balloons', 'Videos of kites', 'Videos of fire', 'Videos of chemistry experiments', 'Videos of magic tricks'];
-const BORING = /\b(test|demo|lecture|interview|screencast|screen ?recording|tutorial|slideshow|presentation|webinar|conference|speech|press|parliament|surgery|medical|animation of|diagram|simulation|chart|graph|map of|microscop|x-ray|ultrasound|scan)\b/i;
+const BORING = /\b(sinwar|hamas|hezbollah|army|military|soldier|war|missile|weapon|gun|protest|riot|president|minister|politic|election|funeral|memorial|attack|terror|balikatan|test|demo|lecture|interview|screencast|screen ?recording|tutorial|slideshow|presentation|webinar|conference|speech|press|parliament|surgery|medical|animation of|diagram|simulation|chart|graph|map of|microscop|x-ray|ultrasound|scan)\b/i;
 const UA = { 'user-agent': 'KringCurator/1.0 (https://kring.kringapp.workers.dev; European social app) fetch-for-repost' };
 const FREE = /^(public domain|pd|cc0|cc by(-sa)? [0-9.]+( [a-z]{2,3})?|cc-by(-sa)?-[0-9.]+)$/i;
 const stripTags = (h) => String(h || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
@@ -2836,6 +2836,9 @@ async function curateSpin({ force = false } = {}) {
       const id = run(`INSERT INTO posts (user_id, kind, caption, media, media_alt, thumb, width, height, duration, is_video, audience, status, ai_generated, ai_detected, credit, created_at)
         VALUES (?, 'reel', ?, ?, ?, ?, ?, ?, ?, 1, 'public', 'ready', 0, ?, ?, ?)`, who.id, caption, mediaName, altName, thumbName, w, h, dur, check.ai ?? null, credit, now()).lastInsertRowid;
       run('UPDATE curated SET post_id = ? WHERE source = ?', Number(id), 'commons:' + p.title);
+      // File it right away; anything that is not fun for young people (news, war, politics…) is taken down again.
+      const ci = await classifyPost(get('SELECT * FROM posts WHERE id = ?', Number(id))).catch(() => null);
+      if (ci && !ci.youth_ok) { run('DELETE FROM posts WHERE id = ?', Number(id)); media.remove(ENV, mediaName, thumbName, ...(altName ? [altName] : [])); team.log('curator', 'curator dropped an unsuitable video', title, ci.description); continue; }
       team.log('curator', 'AI account posted a spin', '@' + who.username, `${title} (${credit})`);
       return { ok: true, postId: Number(id), title, credit, by: who.username };
     }
@@ -2872,12 +2875,12 @@ function algoMetrics(days = 14) {
   let a = {}, b = null; try { a = JSON.parse(meta.get('algo_a') || '{}'); b = JSON.parse(meta.get('algo_b') || 'null'); } catch {}
   return { ...out, weights: { A: a, B: b }, since: meta.get('algo_b_since') ? Number(meta.get('algo_b_since')) : null, auto: meta.get('algo_auto') !== 'off', history: JSON.parse(meta.get('algo_history') || '[]') };
 }
-const ALGO_KEYS = { close: [0, 3], interest: [0, 3], quality: [0, 3], picked: [0, 1.5], seen: [0, 1], freshH: [6, 336] };
+const ALGO_KEYS = { topic: [0, 4], close: [0, 3], interest: [0, 3], quality: [0, 3], picked: [0, 1.5], seen: [0, 1], freshH: [6, 336] };
 const cleanWeights = (w) => { const o = {}; for (const [k, [lo, hi]] of Object.entries(ALGO_KEYS)) if (w && w[k] !== undefined && w[k] !== '' && Number.isFinite(Number(w[k]))) o[k] = Math.max(lo, Math.min(hi, Number(w[k]))); return o; };
 // ---------- automatic tuning (AI Analyst) ----------
 // Every day: if no test runs, try a small change to one weight on half of the users. After at least 5 days and enough
 // views in both groups, keep B only if it is clearly better (score per view, significant); otherwise drop it. Then try the next.
-const DEFAULT_W = { close: 0.5, interest: 1.4, quality: 0.8, picked: 1, seen: 0.15, freshH: 72 };
+const DEFAULT_W = { topic: 1.8, close: 0.5, interest: 1.4, quality: 0.8, picked: 1, seen: 0.15, freshH: 72 };
 const MIN_VIEWS = 300;
 function groupStats(par, since) {
   const v = get(`SELECT COUNT(*) n, SUM(v.skipped) sk, SUM(v.completed) done FROM views v JOIN posts p ON p.id = v.post_id WHERE v.created_at > ? AND v.user_id % 2 = ? AND p.user_id != v.user_id`, since, par);
@@ -2928,6 +2931,49 @@ admin.post('/algo', ownerOnly, (req, res) => {
   rankCache.clear(); modLog(req.user, 'algorithm: ' + act, null, JSON.stringify(req.body.weights || ''));
   res.json(algoMetrics(14));
 });
+// ---------- Content index: an AI reads every post and files it ----------
+// For each photo/spin the AI looks at the picture (or video cover) and caption and stores: one category,
+// a few specific topics ("piano", "classical music"), a short description and whether it suits young people.
+// The algorithm learns which TOPICS someone likes, so a piano video reaches piano lovers – not only fans of the maker.
+// Only the post itself is read; nothing about the viewer goes to the AI.
+const CAT_KEYS = Object.keys(algo.CATEGORIES);
+async function classifyPost(p) {
+  if (!ENV.AI || ENV.AI_TEAM === 'off' || !p) return null;
+  const name = p.thumb || (p.is_video ? null : p.media);
+  let img = null;
+  if (name) { try { const r = await media.serve(ENV, name, new Request('https://m/')); if (r.ok) { const b = new Uint8Array(await r.arrayBuffer()); if (b.length < 1.5e6) img = b; } } catch {} }
+  const prompt = `You file posts for the recommendation system of the social app Kring. Look at the ${p.is_video ? 'video cover' : 'photo'}${img ? '' : ' (not available)'} and the caption.
+Caption: «${String(p.caption || '').slice(0, 600)}»${p.credit ? `\nSource: ${p.credit}` : ''}
+Answer ONLY JSON: {"category":"one of ${CAT_KEYS.join('|')}|other","topics":["3 to 6 lowercase English topics, most specific first, e.g. piano, classical music, music performance"],"description":"one short neutral English sentence about what is shown","youth_ok":true|false}
+youth_ok=false for war, weapons, violence, accidents, gore, sexual content, drugs, political figures or news about conflicts. Never name or guess who a person is.`;
+  try {
+    const content = [{ type: 'text', text: prompt }, ...(img ? [{ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64of(img) } }] : [])];
+    const out = await Promise.race([ENV.AI.run(ENV.VISION_MODEL || '@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: [{ role: 'user', content }], max_tokens: 220, temperature: 0 }), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 30000))]);
+    const txt = out?.response ?? out; const j = typeof txt === 'object' ? txt : JSON.parse((String(txt).match(/\{[\s\S]*\}/) || ['{}'])[0]);
+    const cat = CAT_KEYS.includes(j.category) ? j.category : null;
+    const topics = [...new Set((Array.isArray(j.topics) ? j.topics : []).map((t) => String(t).toLowerCase().replace(/[^a-z0-9 &'-]/g, '').trim().slice(0, 40)).filter((t) => t.length > 1))].slice(0, 6);
+    if (!topics.length && !cat) return null;
+    const row = { category: cat, topics, description: String(j.description || '').slice(0, 200), youth_ok: j.youth_ok === false ? 0 : 1 };
+    run('INSERT OR REPLACE INTO content_index (post_id, category, topics, description, youth_ok, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', p.id, row.category, JSON.stringify(topics), row.description, row.youth_ok, 'vision', now());
+    return row;
+  } catch { return null; }
+}
+// Every hour: file posts that are not in the index yet (newest first).
+async function indexContent(max = 40) {
+  const rows = all(`SELECT p.* FROM posts p LEFT JOIN content_index c ON c.post_id = p.id WHERE c.post_id IS NULL AND p.status = 'ready' AND p.kind IN ('photo','reel') ORDER BY p.id DESC LIMIT ?`, max);
+  let n = 0;
+  for (const p of rows) {
+    const ci = await classifyPost(p); if (!ci) continue; n++;
+    // Videos the AI accounts picked that turn out not to be fun for young people are taken down.
+    if (!ci.youth_ok && get('SELECT 1 x FROM curated WHERE post_id = ?', p.id)) { run('DELETE FROM posts WHERE id = ?', p.id); media.remove(ENV, ...[p.media, p.thumb, p.media_alt].filter(Boolean)); team.log('curator', 'took down an unsuitable AI video', '#' + p.id, ci.description); }
+  }
+  return n;
+}
+admin.get('/content-index', ownerOnly, (req, res) => {
+  const total = get("SELECT COUNT(*) n FROM posts WHERE status = 'ready' AND kind IN ('photo','reel')").n, done = get('SELECT COUNT(*) n FROM content_index').n;
+  res.json({ total, done, cats: all('SELECT category c, COUNT(*) n FROM content_index GROUP BY category ORDER BY n DESC'), recent: all('SELECT c.* FROM content_index c ORDER BY c.created_at DESC LIMIT 30').map((r) => ({ postId: r.post_id, category: r.category, topics: JSON.parse(r.topics), description: r.description, youthOk: !!r.youth_ok })) });
+});
+admin.post('/content-index/run', ownerOnly, async (req, res) => res.json({ ok: true, filed: await indexContent(Math.min(60, Number(req.body?.count) || 20)) }));
 // ---------- daily challenge (same list as the app) ----------
 const CHALLENGES = [{ tag: 'uitzicht' }, { tag: 'mijnhuisdier' }, { tag: 'eten' }, { tag: 'outfit' }, { tag: 'zonsondergang' }, { tag: 'mijnstad' }, { tag: 'throwback' },
   { tag: 'skills' }, { tag: 'mijnkamer' }, { tag: 'sport' }, { tag: 'muziek' }, { tag: 'natuur' }, { tag: 'vrienden' }, { tag: 'slowmo' }];
@@ -3167,6 +3213,7 @@ async function maintenance() {
   run('UPDATE sessions SET ip = NULL WHERE ip IS NOT NULL AND created_at < ?', now() - 90 * DAY);
   // Countdown stickers: tell everyone who asked for a reminder.
   for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
+  await indexContent(40).catch((e) => team.log('curator', 'content index failed', '', String(e).slice(0, 120)));
   await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
   // AI accounts post real spins every hour between 7:00 and 23:00 (3 per hour, max 48 a day).
   if (hour >= 7 && hour <= 23 && ENV.CURATOR !== 'off' && now() - Number(meta.get('curate_last') || 0) > 50 * 60e3
