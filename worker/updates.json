@@ -1,157 +1,182 @@
 [
-  {
-    "id": "2026-12-09",
-    "date": "9 December 2026",
-    "title": {
-      "en": "New in Kring",
-      "nl": "Nieuw in Kring"
-    },
-    "items": [
-      {
-        "emoji": "📤",
-        "en": "Send posts and spins to friends",
-        "nl": "Stuur posts en spins naar vrienden"
-      },
-      {
-        "emoji": "➕",
-        "en": "Add any post to your story",
-        "nl": "Zet elke post in je story"
-      },
-      {
-        "emoji": "🎨",
-        "en": "Story tools: filters, drawing, colours",
-        "nl": "Story-tools: filters, tekenen, kleuren"
-      },
-      {
-        "emoji": "❓",
-        "en": "Question, scale and countdown stickers",
-        "nl": "Vraag-, schaal- en aftelstickers"
-      },
-      {
-        "emoji": "✨",
-        "en": "Pick your interests for For you",
-        "nl": "Kies je interesses voor Voor jou"
-      },
-      {
-        "emoji": "👥",
-        "en": "Up to 4 accounts + invite links",
-        "nl": "Tot 4 accounts + uitnodigingslinks"
-      },
-      {
-        "emoji": "🛡️",
-        "en": "AI Bot Hunter keeps bots out",
-        "nl": "AI Bot Hunter houdt bots buiten"
-      }
-    ]
+ {
+  "id": "2026-12-09",
+  "date": "9 December 2026",
+  "title": {
+   "en": "New in Kring",
+   "nl": "Nieuw in Kring"
   },
-  {
-    "id": "2026-12-09b",
-    "date": "9 December 2026",
-    "title": {
-      "en": "Stories got better",
-      "nl": "Stories zijn beter"
-    },
-    "items": [
-      {
-        "emoji": "💬",
-        "en": "Reply to stories and send quick reactions",
-        "nl": "Reageer op stories en stuur snelle reacties"
-      },
-      {
-        "emoji": "❤️",
-        "en": "Like a story",
-        "nl": "Like een story"
-      },
-      {
-        "emoji": "⏸️",
-        "en": "Hold a story to pause it",
-        "nl": "Houd een story vast om te pauzeren"
-      },
-      {
-        "emoji": "🔗",
-        "en": "New \"You too?\" sticker to start a chain",
-        "nl": "Nieuwe \"Jij ook?\"-sticker voor een ketting"
-      },
-      {
-        "emoji": "🎯",
-        "en": "Smarter For you page",
-        "nl": "Slimmere Voor jou-pagina"
-      },
-      {
-        "emoji": "🏳️",
-        "en": "Flag emoji now show on Windows",
-        "nl": "Vlag-emoji werken nu op Windows"
-      }
-    ]
+  "items": [
+   {
+    "emoji": "📤",
+    "en": "Send posts and spins to friends",
+    "nl": "Stuur posts en spins naar vrienden"
+   },
+   {
+    "emoji": "➕",
+    "en": "Add any post to your story",
+    "nl": "Zet elke post in je story"
+   },
+   {
+    "emoji": "🎨",
+    "en": "Story tools: filters, drawing, colours",
+    "nl": "Story-tools: filters, tekenen, kleuren"
+   },
+   {
+    "emoji": "❓",
+    "en": "Question, scale and countdown stickers",
+    "nl": "Vraag-, schaal- en aftelstickers"
+   },
+   {
+    "emoji": "✨",
+    "en": "Pick your interests for For you",
+    "nl": "Kies je interesses voor Voor jou"
+   },
+   {
+    "emoji": "👥",
+    "en": "Up to 4 accounts + invite links",
+    "nl": "Tot 4 accounts + uitnodigingslinks"
+   },
+   {
+    "emoji": "🛡️",
+    "en": "AI Bot Hunter keeps bots out",
+    "nl": "AI Bot Hunter houdt bots buiten"
+   }
+  ]
+ },
+ {
+  "id": "2026-12-09b",
+  "date": "9 December 2026",
+  "title": {
+   "en": "Stories got better",
+   "nl": "Stories zijn beter"
   },
-  {
-    "id": "2026-12-09c",
-    "date": "9 December 2026",
-    "title": {
-      "en": "Hashtags & a smarter feed",
-      "nl": "Hashtags & een slimmere feed"
-    },
-    "items": [
-      {
-        "emoji": "#️⃣",
-        "en": "Tap any hashtag to see all its posts",
-        "nl": "Tik op een hashtag voor alle posts"
-      },
-      {
-        "emoji": "➕",
-        "en": "Follow hashtags to see more of them",
-        "nl": "Volg hashtags om er meer van te zien"
-      },
-      {
-        "emoji": "🔥",
-        "en": "Trending hashtags on Explore",
-        "nl": "Trending hashtags op Ontdekken"
-      },
-      {
-        "emoji": "💡",
-        "en": "Hashtag suggestions while you type",
-        "nl": "Hashtag-suggesties tijdens het typen"
-      },
-      {
-        "emoji": "🎯",
-        "en": "For you learns faster what you like",
-        "nl": "Voor jou leert sneller wat je leuk vindt"
-      },
-      {
-        "emoji": "⚡",
-        "en": "Feeds load about 5x faster",
-        "nl": "Feeds laden ongeveer 5x sneller"
-      }
-    ]
+  "items": [
+   {
+    "emoji": "💬",
+    "en": "Reply to stories and send quick reactions",
+    "nl": "Reageer op stories en stuur snelle reacties"
+   },
+   {
+    "emoji": "❤️",
+    "en": "Like a story",
+    "nl": "Like een story"
+   },
+   {
+    "emoji": "⏸️",
+    "en": "Hold a story to pause it",
+    "nl": "Houd een story vast om te pauzeren"
+   },
+   {
+    "emoji": "🔗",
+    "en": "New \"You too?\" sticker to start a chain",
+    "nl": "Nieuwe \"Jij ook?\"-sticker voor een ketting"
+   },
+   {
+    "emoji": "🎯",
+    "en": "Smarter For you page",
+    "nl": "Slimmere Voor jou-pagina"
+   },
+   {
+    "emoji": "🏳️",
+    "en": "Flag emoji now show on Windows",
+    "nl": "Vlag-emoji werken nu op Windows"
+   }
+  ]
+ },
+ {
+  "id": "2026-12-09c",
+  "date": "9 December 2026",
+  "title": {
+   "en": "Hashtags & a smarter feed",
+   "nl": "Hashtags & een slimmere feed"
   },
-  {
-    "id": "2026-12-09d",
-    "date": "9 December 2026",
-    "title": {
-      "en": "Story insights",
-      "nl": "Story-inzichten"
-    },
-    "items": [
-      {
-        "emoji": "👀",
-        "en": "See who viewed, liked and replied to your story",
-        "nl": "Zie wie je story bekeek, likete en reageerde"
-      },
-      {
-        "emoji": "🔎",
-        "en": "Search your viewers",
-        "nl": "Zoek in je kijkers"
-      },
-      {
-        "emoji": "❓",
-        "en": "Answers to your question sticker in one place",
-        "nl": "Antwoorden op je vraagsticker op één plek"
-      },
-      {
-        "emoji": "🛠️",
-        "en": "Lots of small fixes and a cleaner look",
-        "nl": "Veel kleine fixes en een strakker uiterlijk"
-      }
-    ]
-  }
+  "items": [
+   {
+    "emoji": "#️⃣",
+    "en": "Tap any hashtag to see all its posts",
+    "nl": "Tik op een hashtag voor alle posts"
+   },
+   {
+    "emoji": "➕",
+    "en": "Follow hashtags to see more of them",
+    "nl": "Volg hashtags om er meer van te zien"
+   },
+   {
+    "emoji": "🔥",
+    "en": "Trending hashtags on Explore",
+    "nl": "Trending hashtags op Ontdekken"
+   },
+   {
+    "emoji": "💡",
+    "en": "Hashtag suggestions while you type",
+    "nl": "Hashtag-suggesties tijdens het typen"
+   },
+   {
+    "emoji": "🎯",
+    "en": "For you learns faster what you like",
+    "nl": "Voor jou leert sneller wat je leuk vindt"
+   },
+   {
+    "emoji": "⚡",
+    "en": "Feeds load about 5x faster",
+    "nl": "Feeds laden ongeveer 5x sneller"
+   }
+  ]
+ },
+ {
+  "id": "2026-12-09d",
+  "date": "9 December 2026",
+  "title": {
+   "en": "Story insights",
+   "nl": "Story-inzichten"
+  },
+  "items": [
+   {
+    "emoji": "👀",
+    "en": "See who viewed, liked and replied to your story",
+    "nl": "Zie wie je story bekeek, likete en reageerde"
+   },
+   {
+    "emoji": "🔎",
+    "en": "Search your viewers",
+    "nl": "Zoek in je kijkers"
+   },
+   {
+    "emoji": "❓",
+    "en": "Answers to your question sticker in one place",
+    "nl": "Antwoorden op je vraagsticker op één plek"
+   },
+   {
+    "emoji": "🛠️",
+    "en": "Lots of small fixes and a cleaner look",
+    "nl": "Veel kleine fixes en een strakker uiterlijk"
+   }
+  ]
+ },
+ {
+  "id": "2026-12-09e",
+  "date": "9 December 2026",
+  "title": {
+   "en": "More to watch & do",
+   "nl": "Meer om te kijken & doen"
+  },
+  "items": [
+   {
+    "emoji": "🎬",
+    "en": "Lots more fun spins every day – animals, skating, slow-mo and more",
+    "nl": "Elke dag veel meer leuke spins – dieren, skaten, slow-mo en meer"
+   },
+   {
+    "emoji": "🧠",
+    "en": "New: @weetjes posts fun facts every day",
+    "nl": "Nieuw: @weetjes plaatst elke dag leuke weetjes"
+   },
+   {
+    "emoji": "📸",
+    "en": "Challenge of the day – join in with one tap",
+    "nl": "Uitdaging van de dag – doe mee met één tik"
+   }
+  ]
+ }
 ]

@@ -744,3 +744,10 @@ a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
 .sugg-i { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 0; background: none; border-radius: 10px; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
 .sugg-i:hover { background: var(--bg2); } .sugg-i small { color: var(--mut); }
 .mv-reply .tag-sugg { background: #1b1b1f; border-color: #333; color: #fff; } .mv-reply .sugg-i { color: #fff; }
+
+/* daily challenge card */
+.ch-card{position:relative;display:flex;gap:14px;align-items:flex-start;margin:12px 16px 4px;padding:16px;border-radius:20px;background:linear-gradient(135deg,rgba(255,61,90,.12),rgba(255,176,46,.14));border:1px solid var(--line)}
+.ch-card .ch-em{font-size:38px;line-height:1}
+.ch-card small{display:block;font-weight:800;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--brand)}
+.ch-card b{display:block;font-size:18px;margin:2px 0 4px}
+.ch-card .ch-x{position:absolute;top:6px;right:8px;background:none;border:0;color:var(--mut);font-size:22px;cursor:pointer;padding:4px 8px}

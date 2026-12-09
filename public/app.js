@@ -557,7 +557,7 @@ route(/^\/$/, async () => {
       <a class="ib" href="#/messages" aria-label="${t('messages')}">${ic('i-send')}<span class="dot" data-badge="msg" hidden></span></a>
       <a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a></header>
     <div class="feed-tabs"><button data-ft="following" class="${S.query.get('feed') === 'foryou' ? '' : 'on'}">${t('following')}</button><button data-ft="foryou" class="${S.query.get('feed') === 'foryou' ? 'on' : ''}">${t('for_you')}</button></div>
-    ${appNudge()}${!S.me.pickedCount && Date.now() - (S.me.createdAt || 0) < 14 * 864e5 ? `<a class="nudge" href="#/settings/interests" style="text-decoration:none;color:inherit"><span style="font-size:28px">✨</span><div class="grow"><b>${t('pick_nudge')}</b><small>${t('pick_nudge_sub')}</small></div></a>` : ''}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
+    ${appNudge()}${challengeCard()}${!S.me.pickedCount && Date.now() - (S.me.createdAt || 0) < 14 * 864e5 ? `<a class="nudge" href="#/settings/interests" style="text-decoration:none;color:inherit"><span style="font-size:28px">✨</span><div class="grow"><b>${t('pick_nudge')}</b><small>${t('pick_nudge_sub')}</small></div></a>` : ''}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
   const forYou = S.query.get('feed') === 'foryou';
   $$('[data-ft]').forEach((b) => (b.onclick = () => go(b.dataset.ft === 'foryou' ? '/?feed=foryou' : '/')));
   if (forYou) { $('#moments').remove(); $('#sugg').remove(); } else { loadMoments(); loadSuggestions(); }
@@ -972,9 +972,24 @@ route(/^\/p\/(\d+)$/, async (id) => {
 });
 
 // ---------------------------------------------------------------- CREATE
+// Daily challenge: one theme per day, to give everyone an easy reason to post something.
+const CHALLENGES = [['uitzicht', '🏞️'], ['mijnhuisdier', '🐶'], ['eten', '🍕'], ['outfit', '👟'], ['zonsondergang', '🌅'], ['mijnstad', '🏙️'], ['throwback', '📼'],
+  ['skills', '🤹'], ['mijnkamer', '🛋️'], ['sport', '⚽'], ['muziek', '🎧'], ['natuur', '🌿'], ['vrienden', '🫶'], ['slowmo', '🐢']];
+const todayChallenge = () => CHALLENGES[Math.floor(Date.now() / 864e5) % CHALLENGES.length];
+function challengeCard() {
+  if (!S.me) return '';
+  const [tag, em] = todayChallenge(), first = !S.me.lastPostAt, quiet = Date.now() - (S.me.lastPostAt || 0) > 3 * 864e5;
+  if (LS.get('ch_hide') === tag || (!first && !quiet)) return '';
+  return `<div class="ch-card"><button class="ch-x" data-chx aria-label="${t('close')}">×</button><span class="ch-em">${em}</span><div class="grow">
+    <small>${t(first ? 'ch_first_kicker' : 'ch_kicker')}</small><b>${t('ch_title', { tag: esc(t('ch_' + tag)) })}</b>
+    <span class="muted small">${first ? t('ch_first_text') : t('ch_text')}</span>
+    <div class="row" style="gap:8px;margin-top:10px"><a class="btn sm primary" href="#/create?tag=${tag}">📸 ${t('ch_join')}</a><a class="btn sm" href="#/tag/${tag}">#${tag}</a></div></div></div>`;
+}
+document.addEventListener('click', (e) => { if (e.target.closest('[data-chx]')) { LS.set('ch_hide', todayChallenge()[0]); e.target.closest('.ch-card')?.remove(); } });
 route(/^\/create$/, async () => {
   const preAlbum = Number(S.query.get('album')) || null;
-  const draft = { kind: S.query.get('moment') ? 'moment' : 'post', file: null, blob: null, isVideo: false, audience: preAlbum ? 'album' : 'public', circleId: null, albumId: preAlbum, country: null, unlockAt: null };
+  const preTag = (S.query.get('tag') || '').replace(/[^\p{L}\p{N}_]/gu, '').slice(0, 40);
+  const draft = { caption: preTag ? ` #${preTag}` : '', kind: S.query.get('moment') ? 'moment' : 'post', file: null, blob: null, isVideo: false, audience: preAlbum ? 'album' : 'public', circleId: null, albumId: preAlbum, country: null, unlockAt: null };
   if (S.chainDraft) { draft.kind = 'moment'; draft.stickers = [...(draft.stickers || []), { type: 'chain', q: S.chainDraft.q, root: S.chainDraft.root, x: 0.5, y: 0.7, scale: 1, rot: 0, style: 0 }]; S.chainDraft = null; }
   shell(topbar(t('new_post')) + `<div id="cv"></div>`);
   const stepPick = () => {
@@ -1490,6 +1505,9 @@ route(/^\/notifications$/, async () => {
       case 'invite_joined': return t('n_invite_joined', { u: who });
       case 'story_share': return t('n_story_share', { u: who });
       case 'staff_2fa': return t('n_staff_2fa');
+      case 'challenge': return t('n_challenge', { tag: esc(n.text || '') });
+      case 'group_added': return t('n_group_added', { u: who, name: esc(n.text || '') });
+      case 'streak_risk': return t('n_streak_risk', { u: who, n: esc(n.text || '') });
       case 'story_answer': return t('n_story_answer', { u: who, text: esc(n.text || '') });
       case 'countdown': return t('n_countdown', { text: esc(n.text || '') });
       case 'verify_review': return t('n_verify_review', { u: esc(n.text || '') });
@@ -1502,7 +1520,7 @@ route(/^\/notifications$/, async () => {
   $('#nv').innerHTML = `${reqs.length ? `<div class="sect">${t('follow_requests')}</div><div class="list">${reqs.map((u) => userLi(u, `<span class="row"><button class="btn sm blue" data-req="accept" data-uid="${u.id}">${t('accept')}</button><button class="btn sm" data-req="decline" data-uid="${u.id}">${t('decline')}</button></span>`)).join('')}</div>` : ''}
     ${items.length ? `<div class="list">${items.map((n) => `<div class="li ${n.read ? '' : 'unread'}">
       ${n.actor ? `<a href="#/u/${esc(n.actor.username)}">${av(n.actor, 44)}</a>` : `<span class="av" style="width:44px;height:44px;background:var(--grad)">${ic(['removed', 'comment_removed', 'warning', 'profile_cleared'].includes(n.type) ? 'i-shield' : n.type === 'verified' ? 'i-check' : 'i-bot')}</span>`}
-      <div class="t" style="white-space:normal">${text(n)} <span class="muted small">${esc(ago(n.createdAt))}</span>${n.type === 'staff_2fa' ? `<div style="margin-top:6px"><a class="btn sm primary" href="#/settings/2fa">${t('n_staff_2fa_btn')}</a></div>` : ''}
+      <div class="t" style="white-space:normal">${text(n)} <span class="muted small">${esc(ago(n.createdAt))}</span>${n.type === 'challenge' ? `<div style="margin-top:6px"><a class="btn sm primary" href="#/create?tag=${encodeURIComponent(n.text || '')}">📸 ${t('ch_join')}</a></div>` : ''}${n.type === 'staff_2fa' ? `<div style="margin-top:6px"><a class="btn sm primary" href="#/settings/2fa">${t('n_staff_2fa_btn')}</a></div>` : ''}
         ${appealable(n) ? `<div><button class="btn sm" style="margin-top:6px" data-appeal="${n.type === 'removed' ? 'post' : 'comment'}" data-tid="${n.type === 'removed' ? n.postId : String(n.text).split('|')[0]}">${t('appeal')}</button></div>` : ''}</div>
       ${n.thumb ? `<a href="#/p/${n.postId}"><img class="thumb" src="${esc(n.thumb)}" alt=""></a>` : ''}</div>`).join('')}</div>`
       : !reqs.length ? empty('i-heart', t('no_notifications'), t('no_notifications_text')) : ''}`;

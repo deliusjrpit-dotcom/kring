@@ -381,3 +381,11 @@
 (function () { const I = window.KRING_I18N;
   Object.assign(I.en, { voted: 'Voted', replied: 'Replied', likes_word: 'Likes', replies_word: 'Replies', no_likes_yet: 'No likes yet.' });
   Object.assign(I.nl, { voted: 'Gestemd', replied: 'Gereageerd', likes_word: 'Likes', replies_word: 'Reacties', no_likes_yet: 'Nog geen likes.' }); })();
+
+(() => { const I = window.KRING_I18N;
+  Object.assign(I.en, { ch_kicker: 'Challenge of the day', ch_first_kicker: 'Your first post', ch_title: 'Show your {tag}', ch_text: 'Post a photo or spin with the hashtag and see what others made.', ch_first_text: 'Kring is more fun with you in it! Start with today’s challenge – it only takes a minute.', ch_join: 'Join in',
+    ch_uitzicht: 'view', ch_mijnhuisdier: 'pet', ch_eten: 'food', ch_outfit: 'outfit', ch_zonsondergang: 'sunset', ch_mijnstad: 'city or village', ch_throwback: 'throwback', ch_skills: 'skills', ch_mijnkamer: 'room', ch_sport: 'sport', ch_muziek: 'music', ch_natuur: 'nature', ch_vrienden: 'friends', ch_slowmo: 'slow-mo',
+    n_challenge: 'Today’s challenge: show your #{tag} 📸 Post something and join in!', n_group_added: '{u} added you to the group “{name}”', n_streak_risk: 'Your 🔥 {n}-day streak with {u} ends tonight – send a message!' });
+  Object.assign(I.nl, { ch_kicker: 'Uitdaging van vandaag', ch_first_kicker: 'Je eerste post', ch_title: 'Laat je {tag} zien', ch_text: 'Plaats een foto of spin met de hashtag en kijk wat anderen maakten.', ch_first_text: 'Kring is leuker met jou erbij! Begin met de uitdaging van vandaag – kost maar een minuutje.', ch_join: 'Doe mee',
+    ch_uitzicht: 'uitzicht', ch_mijnhuisdier: 'huisdier', ch_eten: 'eten', ch_outfit: 'outfit', ch_zonsondergang: 'zonsondergang', ch_mijnstad: 'stad of dorp', ch_throwback: 'throwback', ch_skills: 'skills', ch_mijnkamer: 'kamer', ch_sport: 'sport', ch_muziek: 'muziek', ch_natuur: 'natuur', ch_vrienden: 'vrienden', ch_slowmo: 'slow-mo',
+    n_challenge: 'Uitdaging van vandaag: laat je #{tag} zien 📸 Plaats iets en doe mee!', n_group_added: '{u} heeft je toegevoegd aan de groep “{name}”', n_streak_risk: 'Je 🔥 streak van {n} dagen met {u} stopt vannacht – stuur een bericht!' }); })();

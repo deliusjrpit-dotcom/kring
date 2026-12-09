@@ -26,6 +26,7 @@ export const mainObject = (env) => {
 
 // After every deploy, the official @kring account posts the newest update (see worker/updates.json + tools/make_update.py).
 import UPDATES from './updates.json';
+import FACTS from './facts.json';
 let updatesChecked = false;
 async function syncUpdates(env) {
   const main = mainObject(env);
@@ -39,10 +40,25 @@ async function syncUpdates(env) {
     } catch (e) { console.log('update post failed', u.id, String(e)); }
   }
 }
+// @weetjes posts its fun facts; checked at most every 10 minutes per isolate.
+let factsChecked = 0;
+async function syncFacts(env) {
+  const main = mainObject(env);
+  try {
+    const due = await main.factDue(FACTS.length);
+    const get = async (path) => { const r = await env.ASSETS.fetch(new Request('https://assets.local' + path)); return r.ok ? await r.arrayBuffer() : null; };
+    if (due.needAvatar) { const av = await get('/facts/avatar.jpg'); if (av) await main.factsAvatar(av); }
+    for (let k = 0; due.index >= 0 && k < (due.burst || 1) && due.index + k < FACTS.length; k++) {
+      const i = due.index + k, jpg = await get(`/facts/${i}.jpg`); if (!jpg) break;
+      await main.postFact(i, FACTS[i], jpg, ((due.burst || 1) - 1 - k) * 2 * 3600e3); // burst: spread over the last hours
+    }
+  } catch (e) { console.log('facts failed', String(e)); }
+}
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (!updatesChecked && env.ASSETS && ctx) { updatesChecked = true; ctx.waitUntil(syncUpdates(env)); }
+    if (env.ASSETS && ctx && Date.now() - factsChecked > 10 * 60e3) { factsChecked = Date.now(); ctx.waitUntil(syncFacts(env)); }
     if (url.pathname.startsWith('/media/')) {
       const name = url.pathname.slice(7);
       if (!NAME_RE.test(name)) return new Response('Not found', { status: 404 });
@@ -69,5 +85,6 @@ export default {
     // The Durable Object runs its own hourly alarm; this daily ping just makes sure it is awake.
     ctx.waitUntil(mainObject(env).fetch('https://kring.internal/api/config').catch(() => {}));
     ctx.waitUntil(syncUpdates(env));
+    ctx.waitUntil(syncFacts(env));
   },
 };

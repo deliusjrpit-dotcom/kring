@@ -193,7 +193,7 @@ function postOut(viewer, p, author) {
   const locked = isLocked(viewer, p);
   const o = {
     id: p.id, kind: p.kind, caption: locked ? '' : p.caption, isVideo: !!p.is_video,
-    media: locked ? null : mediaUrl(p.media), mediaAlt: locked || !p.media_alt ? undefined : mediaUrl(p.media_alt), credit: p.credit || undefined, thumb: locked ? null : mediaUrl(p.thumb),
+    media: locked ? null : mediaUrl(p.media), mediaAlt: locked || !p.media_alt ? undefined : mediaUrl(p.media_alt), edit: p.edit ? JSON.parse(p.edit) : undefined, credit: p.credit || undefined, thumb: locked ? null : mediaUrl(p.thumb),
     width: p.width, height: p.height, duration: p.duration, country: p.country,
     audience: p.audience, unlockAt: p.unlock_at, locked, status: p.status, createdAt: p.created_at,
     music: locked ? null : parseMusic(p.music), aiGenerated: !!p.ai_generated || p.ai_detected >= 0.8, aiDetected: !p.ai_generated && p.ai_detected >= 0.8, political: !!p.political,
@@ -538,7 +538,7 @@ app.get('/api/me', (req, res) => {
   const u = req.user;
   if (!u) return res.json({ user: null });
   const out = {
-    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, discord: !!u.discord_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, createdAt: u.created_at, pickedCount: (() => { try { return JSON.parse(u.picked_interests || '[]').length; } catch { return 0; } })(), hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
+    ...userOut(u), email: u.email, bio: u.bio, banner: mediaUrl(u.banner), song: parseMusic(u.song), chronoFeed: !!u.chrono_feed, mastodon: !!u.mastodon_id, discord: !!u.discord_id, recoveryEmail: u.recovery_email || null, phone: u.phone || null, allowTags: u.allow_tags || 'everyone', twoFactor: !!u.totp_on, emailVerified: !!u.email_verified, createdAt: u.created_at, lastPostAt: get('SELECT MAX(created_at) m FROM posts WHERE user_id = ?', u.id).m || 0, pickedCount: (() => { try { return JSON.parse(u.picked_interests || '[]').length; } catch { return 0; } })(), hideAi: !!u.hide_ai, lessPolitics: !!u.less_politics, accountLabel: u.account_label || null, status: statusOut(u), private: !!u.private, role: u.role, lang: u.lang, country: u.country,
     adult: ageOf(u.birthdate) >= 18, followingCount: get("SELECT COUNT(*) n FROM follows WHERE follower_id = ? AND status = 'accepted'", u.id).n, consent: { analytics: !!u.consent_analytics, ads: !!u.consent_ads }, plusUntil: u.plus_until,
     banned: isBanned(u) ? { until: u.banned_until, permanent: u.banned_until >= PERMANENT, reason: u.ban_reason } : null,
   };
@@ -775,6 +775,9 @@ app.post('/api/posts', auth, (req, res, next) => upload({ maxMb: hasPlus(req.use
     music ? JSON.stringify(music) : null, aiGenerated, out.media, out.thumb || null, out.width, out.height, out.duration || null, st.list.length ? JSON.stringify(st.list) : null, now());
   const postId = Number(r.lastInsertRowid);
   indexTags(postId, caption);
+  // Spin editor: trim and speed are kept as settings (the video file itself stays untouched).
+  if (isVideo && b.edit) { try { const e = JSON.parse(b.edit), st = Math.max(0, Number(e.start) || 0), en = Number(e.end) || 0, sp = [0.5, 1, 1.5, 2].includes(Number(e.speed)) ? Number(e.speed) : 1;
+    if (st > 0 || en > 0 || sp !== 1) run('UPDATE posts SET edit = ? WHERE id = ?', JSON.stringify({ start: Math.round(st * 10) / 10, end: en > st ? Math.round(en * 10) / 10 : 0, speed: sp }), postId); } catch {} }
   tagUsers({ id: postId }, req.user, [...tagged, ...st.mentions]);
   if (kind === 'moment' && b.viewOnce === '1') run('UPDATE posts SET view_once = 1 WHERE id = ?', postId);
   const duo = b.duoId ? get("SELECT * FROM duos WHERE id = ? AND status = 'active' AND (user_a = ? OR user_b = ?)", Number(b.duoId), req.user.id, req.user.id) : null;
@@ -1194,8 +1197,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', staff_2fa: 'Mods must turn on two-step verification to keep using Kring HQ', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', staff_2fa: 'Mods moeten tweestapsverificatie aanzetten om Kring HQ te blijven gebruiken', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', group_added: '{u} added you to the group “{t}”', streak_risk: 'Your 🔥 streak with {u} ends tonight – send a message!', challenge: 'Today’s challenge: show your #{t} 📸 Post something and join in!', staff_2fa: 'Mods must turn on two-step verification to keep using Kring HQ', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', group_added: '{u} heeft je toegevoegd aan de groep “{t}”', streak_risk: 'Je 🔥 streak met {u} stopt vannacht – stuur een bericht!', challenge: 'Uitdaging van vandaag: laat je #{t} zien 📸 Plaats iets en doe mee!', staff_2fa: 'Mods moeten tweestapsverificatie aanzetten om Kring HQ te blijven gebruiken', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -1441,7 +1444,8 @@ app.get('/api/conversations', auth, (req, res) => {
     const u = get('SELECT * FROM users WHERE id = ?', r.other);
     if (!u || blockedEither(me, u.id)) return null;
     const m = get('SELECT text, from_id, created_at, post_id FROM messages WHERE (from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?) ORDER BY id DESC LIMIT 1', me, u.id, u.id, me);
-    return { user: userOut(u), last: m.text ? m.text.slice(0, 80) : m.post_id ? '📷 Post' : '', lastMine: m.from_id === me, at: m.created_at,
+    const st = streakOf(me, u.id);
+    return { user: userOut(u), streak: st.days, streakRisk: st.atRisk, last: m.text ? m.text.slice(0, 80) : m.post_id ? '📷 Post' : '', lastMine: m.from_id === me, at: m.created_at,
       unread: get('SELECT COUNT(*) n FROM messages WHERE from_id = ? AND to_id = ? AND read = 0', u.id, me).n };
   }).filter(Boolean) });
 });
@@ -1451,7 +1455,7 @@ app.get('/api/messages/:userId', auth, (req, res) => {
   const after = Number(req.query.after) || 0;
   const rows = all('SELECT * FROM messages WHERE ((from_id = ? AND to_id = ?) OR (from_id = ? AND to_id = ?)) AND id > ? ORDER BY id DESC LIMIT 200', me, other.id, other.id, me, after).reverse();
   run('UPDATE messages SET read = 1 WHERE from_id = ? AND to_id = ? AND read = 0', other.id, me);
-  res.json({ user: userOut(other), canMessage: canMessage(req.user, other), messages: rows.map((m) => ({ id: m.id, text: m.text, mine: m.from_id === me, createdAt: m.created_at, read: !!m.read, post: m.post_id ? sharedPostOut(req.user, m.post_id) : undefined })) });
+  res.json({ user: userOut(other), streak: streakOf(me, other.id), canMessage: canMessage(req.user, other), messages: rows.map((m) => ({ id: m.id, text: m.text, mine: m.from_id === me, createdAt: m.created_at, read: !!m.read, post: m.post_id ? sharedPostOut(req.user, m.post_id) : undefined })) });
 });
 app.post('/api/messages/:userId', auth, async (req, res) => {
   const other = get('SELECT * FROM users WHERE id = ?', Number(req.params.userId));
@@ -1516,6 +1520,147 @@ app.post('/api/posts/:id/to-story', auth, async (req, res) => {
     req.user.id, req.user.private ? 'followers' : 'public', copy, p.width || 1080, p.height || 1350, stickers, now());
   if (p.user_id !== req.user.id) notify(p.user_id, req.user.id, 'story_share', p.id, null);
   res.json({ ok: true, id: Number(r.lastInsertRowid) });
+});
+// ---------- streaks: days in a row that two friends both sent each other a message ----------
+function streakOf(a, b) {
+  const days = (from, to) => new Set(all('SELECT DISTINCT created_at / 86400000 d FROM messages WHERE from_id = ? AND to_id = ? AND created_at > ?', from, to, now() - 400 * DAY).map((r) => Math.floor(r.d)));
+  const da = days(a, b), db = days(b, a), today = Math.floor(now() / DAY);
+  let n = 0, d = da.has(today) && db.has(today) ? today : today - 1; // today still counts as "in progress"
+  while (da.has(d) && db.has(d)) { n++; d--; }
+  const atRisk = n > 0 && !(da.has(today) && db.has(today));
+  return { days: n, atRisk, todayMe: da.has(today), todayThem: db.has(today) };
+}
+// ---------- group chats ----------
+const MAX_GROUP = 32;
+const isMember = (chatId, userId) => !!get('SELECT 1 x FROM chat_members WHERE chat_id = ? AND user_id = ?', chatId, userId);
+function chatOut(c, me) {
+  const members = all('SELECT u.* FROM chat_members m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? ORDER BY m.joined_at', c.id);
+  const last = get('SELECT * FROM chat_messages WHERE chat_id = ? ORDER BY id DESC LIMIT 1', c.id);
+  const lr = get('SELECT last_read, muted FROM chat_members WHERE chat_id = ? AND user_id = ?', c.id, me) || {};
+  return { id: c.id, name: c.name, owner: c.owner_id === me, members: members.slice(0, 40).map(userOut), count: members.length, muted: !!lr.muted,
+    last: last ? (last.system ? last.text : (last.from_id === me ? '' : (get('SELECT username FROM users WHERE id = ?', last.from_id)?.username || '') + ': ') + (last.text || '📷 Post')).slice(0, 80) : '', at: last?.created_at || c.created_at,
+    unread: get('SELECT COUNT(*) n FROM chat_messages WHERE chat_id = ? AND id > ? AND (from_id IS NULL OR from_id != ?)', c.id, lr.last_read || 0, me).n };
+}
+const sysMsg = (chatId, text) => run('INSERT INTO chat_messages (chat_id, from_id, text, system, created_at) VALUES (?, NULL, ?, 1, ?)', chatId, text, now());
+app.get('/api/chats', auth, (req, res) => res.json({ chats: all('SELECT c.* FROM chats c JOIN chat_members m ON m.chat_id = c.id WHERE m.user_id = ?', req.user.id).map((c) => chatOut(c, req.user.id)).sort((a, b) => b.at - a.at) }));
+app.post('/api/chats', auth, async (req, res) => {
+  if (limited('newchat:' + req.user.id, 10, 3600e3)) return fail(res, 429, 'too_many');
+  const name = clean(req.body?.name, 50);
+  if (!name) return fail(res, 400, 'bad_request');
+  const c = await guard.checkText(name); if (c.verdict === 'block') return fail(res, 400, 'text_not_allowed');
+  const ids = [...new Set((Array.isArray(req.body?.members) ? req.body.members : []).map(Number))].filter((id) => id && id !== req.user.id).slice(0, MAX_GROUP - 1);
+  const ok = ids.map((id) => get('SELECT * FROM users WHERE id = ?', id)).filter((u) => canMessage(req.user, u));
+  if (!ok.length) return fail(res, 400, 'cannot_message');
+  const id = Number(run('INSERT INTO chats (name, owner_id, created_at) VALUES (?, ?, ?)', name, req.user.id, now()).lastInsertRowid);
+  for (const u of [req.user, ...ok]) run('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)', id, u.id, now());
+  sysMsg(id, `@${req.user.username} created “${name}”`);
+  for (const u of ok) { notify(u.id, req.user.id, 'group_added', null, name); }
+  res.json({ ok: true, id });
+});
+app.get('/api/chats/:id', auth, (req, res) => {
+  const c = get('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
+  if (!c || !isMember(c.id, req.user.id)) return fail(res, 404, 'not_found');
+  const after = Number(req.query.after) || 0;
+  const rows = all('SELECT * FROM chat_messages WHERE chat_id = ? AND id > ? ORDER BY id DESC LIMIT 200', c.id, after).reverse();
+  const top = get('SELECT MAX(id) m FROM chat_messages WHERE chat_id = ?', c.id).m || 0;
+  run('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?', top, c.id, req.user.id);
+  const users = new Map();
+  const uo = (id) => { if (!users.has(id)) { const u = get('SELECT * FROM users WHERE id = ?', id); users.set(id, u ? userOut(u) : null); } return users.get(id); };
+  res.json({ chat: chatOut(c, req.user.id), messages: rows.map((m) => ({ id: m.id, text: m.text, system: !!m.system, mine: m.from_id === req.user.id, user: m.from_id && !m.system ? uo(m.from_id) : null, createdAt: m.created_at, post: m.post_id ? sharedPostOut(req.user, m.post_id) : undefined })) });
+});
+app.post('/api/chats/:id/messages', auth, async (req, res) => {
+  const c = get('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
+  if (!c || !isMember(c.id, req.user.id)) return fail(res, 404, 'not_found');
+  const text = clean(req.body?.text, 2000); if (!text) return fail(res, 400, 'empty');
+  if (limited('chatmsg:' + req.user.id, 120, 3600e3) || team.shieldCheck(req.user.id, 'message')) return fail(res, 429, 'too_many');
+  const g = await guard.checkText(text); if (g.verdict === 'block') return fail(res, 400, 'text_not_allowed');
+  const id = Number(run('INSERT INTO chat_messages (chat_id, from_id, text, created_at) VALUES (?, ?, ?, ?)', c.id, req.user.id, text, now()).lastInsertRowid);
+  run('UPDATE chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?', id, c.id, req.user.id);
+  for (const m of all('SELECT user_id FROM chat_members WHERE chat_id = ? AND user_id != ? AND muted = 0', c.id, req.user.id)) pushLater(m.user_id);
+  if (g.verdict === 'review') { const rr = run(`INSERT INTO reports (target_type, target_id, author_id, source, reason, details, ai_score, status, created_at) VALUES ('chat_message', ?, ?, 'ai', 'guardian', 'Flagged by AI Guardian', ?, 'open', ?)`, id, req.user.id, g.note || '', now()); queueReport(Number(rr.lastInsertRowid)); }
+  res.json({ ok: true, id });
+});
+app.post('/api/chats/:id/members', auth, (req, res) => {
+  const c = get('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
+  if (!c || !isMember(c.id, req.user.id)) return fail(res, 404, 'not_found');
+  const n = get('SELECT COUNT(*) n FROM chat_members WHERE chat_id = ?', c.id).n;
+  const ids = [...new Set((req.body?.members || []).map(Number))].slice(0, MAX_GROUP - n);
+  let added = 0;
+  for (const id of ids) { const u = get('SELECT * FROM users WHERE id = ?', id); if (!u || isMember(c.id, u.id) || !canMessage(req.user, u)) continue;
+    run('INSERT INTO chat_members (chat_id, user_id, joined_at) VALUES (?, ?, ?)', c.id, u.id, now()); sysMsg(c.id, `@${req.user.username} added @${u.username}`); notify(u.id, req.user.id, 'group_added', null, c.name); added++; }
+  res.json({ ok: true, added });
+});
+app.post('/api/chats/:id/settings', auth, async (req, res) => {
+  const c = get('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
+  if (!c || !isMember(c.id, req.user.id)) return fail(res, 404, 'not_found');
+  if (req.body?.muted !== undefined) run('UPDATE chat_members SET muted = ? WHERE chat_id = ? AND user_id = ?', req.body.muted ? 1 : 0, c.id, req.user.id);
+  if (req.body?.name) { const name = clean(req.body.name, 50); const g = await guard.checkText(name); if (g.verdict === 'block') return fail(res, 400, 'text_not_allowed'); run('UPDATE chats SET name = ? WHERE id = ?', name, c.id); sysMsg(c.id, `@${req.user.username} renamed the group to “${name}”`); }
+  if (req.body?.remove && c.owner_id === req.user.id) { const u = get('SELECT * FROM users WHERE id = ?', Number(req.body.remove)); if (u && u.id !== req.user.id) { run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', c.id, u.id); sysMsg(c.id, `@${req.user.username} removed @${u.username}`); } }
+  res.json({ ok: true });
+});
+app.post('/api/chats/:id/leave', auth, (req, res) => {
+  const c = get('SELECT * FROM chats WHERE id = ?', Number(req.params.id));
+  if (!c || !isMember(c.id, req.user.id)) return fail(res, 404, 'not_found');
+  run('DELETE FROM chat_members WHERE chat_id = ? AND user_id = ?', c.id, req.user.id); sysMsg(c.id, `@${req.user.username} left`);
+  const next = get('SELECT user_id FROM chat_members WHERE chat_id = ? ORDER BY joined_at LIMIT 1', c.id);
+  if (!next) run('DELETE FROM chats WHERE id = ?', c.id); else if (c.owner_id === req.user.id) run('UPDATE chats SET owner_id = ? WHERE id = ?', next.user_id, c.id);
+  res.json({ ok: true });
+});
+// ---------- translate (Workers AI, m2m100) ----------
+app.post('/api/translate', auth, async (req, res) => {
+  const text = clean(req.body?.text, 1500), to = ['en', 'nl', 'de', 'fr', 'es', 'it', 'pl', 'pt', 'sv', 'da', 'fi', 'cs', 'ro', 'hu', 'el', 'bg', 'hr', 'sk', 'sl', 'lt', 'lv', 'et'].includes(req.body?.to) ? req.body.to : req.user.lang || 'en';
+  if (!text) return fail(res, 400, 'empty');
+  const k = sha(to + '|' + text), c = get('SELECT text FROM translations WHERE k = ?', k);
+  if (c) return res.json({ text: c.text, cached: true });
+  if (limited('tr:' + req.user.id, 120, 3600e3)) return fail(res, 429, 'too_many');
+  if (!ENV.AI) return fail(res, 503, 'ai_offline');
+  try {
+    const r = await ENV.AI.run('@cf/meta/m2m100-1.2b', { text, target_lang: to });
+    const out = String(r?.translated_text || '').trim(); if (!out) return fail(res, 503, 'ai_offline');
+    run('INSERT OR REPLACE INTO translations (k, text, created_at) VALUES (?, ?, ?)', k, out, now());
+    res.json({ text: out });
+  } catch { fail(res, 503, 'ai_offline'); }
+});
+// ---------- Europe map: posts per country (last 30 days) ----------
+app.get('/api/map', auth, (req, res) => {
+  const rows = all("SELECT p.country c, COUNT(*) n FROM posts p JOIN users u ON u.id = p.user_id WHERE p.country IS NOT NULL AND p.audience = 'public' AND p.status = 'ready' AND u.private = 0 AND p.kind IN ('photo','reel') AND p.created_at > ? GROUP BY p.country", now() - 30 * DAY);
+  res.json({ countries: rows.map((r) => ({ code: r.c, posts: r.n })) });
+});
+app.get('/api/map/:code', auth, (req, res) => {
+  const code = String(req.params.code || '').toLowerCase(); if (!COUNTRY_CODES.has(code)) return fail(res, 404, 'not_found');
+  const rows = all("SELECT p.* FROM posts p JOIN users u ON u.id = p.user_id WHERE p.country = ? AND p.audience = 'public' AND p.status = 'ready' AND u.private = 0 AND p.kind IN ('photo','reel') AND p.album_id IS NULL ORDER BY p.created_at DESC LIMIT 120", code)
+    .filter((p) => canSee(req.user, p) && !isLocked(req.user, p));
+  res.json({ code, posts: rows.map((p) => postOut(req.user, p)) });
+});
+// ---------- creator statistics ----------
+function postStats(p) {
+  const v = get('SELECT COUNT(*) n, AVG(ms) ms, SUM(completed) done, SUM(skipped) sk, SUM(loops) loops FROM views WHERE post_id = ?', p.id);
+  const n = (sql) => get(sql, p.id).n;
+  return { id: p.id, kind: p.kind, thumb: mediaUrl(p.thumb || (p.is_video ? null : p.media)), caption: (p.caption || '').slice(0, 60), createdAt: p.created_at,
+    views: v.n, avgWatchS: v.ms ? Math.round(v.ms / 100) / 10 : 0, completion: v.n ? Math.round(((v.done || 0) / v.n) * 100) : 0, skips: v.n ? Math.round(((v.sk || 0) / v.n) * 100) : 0, rewatches: v.loops || 0,
+    likes: n('SELECT COUNT(*) n FROM likes WHERE post_id = ?'), comments: n("SELECT COUNT(*) n FROM comments WHERE post_id = ? AND status = 'visible'"), saves: n('SELECT COUNT(*) n FROM saves WHERE post_id = ?'),
+    shares: n("SELECT COUNT(*) n FROM interactions WHERE post_id = ? AND kind = 'share'"), reposts: n('SELECT COUNT(*) n FROM reposts WHERE post_id = ?'), opens: n("SELECT COUNT(*) n FROM interactions WHERE post_id = ? AND kind = 'open'") };
+}
+app.get('/api/me/stats', auth, (req, res) => {
+  const me = req.user.id, days = Math.max(7, Math.min(90, Number(req.query.days) || 28)), since = now() - days * DAY;
+  const posts = all("SELECT * FROM posts WHERE user_id = ? AND kind IN ('photo','reel') AND status = 'ready' ORDER BY created_at DESC LIMIT 60", me).map(postStats);
+  const sum = (k) => posts.reduce((a, p) => a + (p[k] || 0), 0);
+  const daily = [];
+  for (let d = Math.min(days, 28) - 1; d >= 0; d--) {
+    const from = now() - (d + 1) * DAY, to = now() - d * DAY;
+    daily.push({ day: new Date(to).toISOString().slice(5, 10), views: get('SELECT COUNT(*) n FROM views v JOIN posts p ON p.id = v.post_id WHERE p.user_id = ? AND v.user_id != ? AND v.created_at > ? AND v.created_at <= ?', me, me, from, to).n,
+      followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted' AND created_at > ? AND created_at <= ?", me, from, to).n });
+  }
+  res.json({ days, followers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted'", me).n, newFollowers: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'accepted' AND created_at > ?", me, since).n,
+    profileVisits: get("SELECT COUNT(*) n FROM interactions WHERE author_id = ? AND kind = 'profile' AND created_at > ?", me, since).n,
+    reach: get('SELECT COUNT(DISTINCT v.user_id) n FROM views v JOIN posts p ON p.id = v.post_id WHERE p.user_id = ? AND v.user_id != ? AND v.created_at > ?', me, me, since).n,
+    totals: { views: sum('views'), likes: sum('likes'), comments: sum('comments'), saves: sum('saves'), shares: sum('shares') },
+    topCountries: all('SELECT u.country c, COUNT(DISTINCT v.user_id) n FROM views v JOIN posts p ON p.id = v.post_id JOIN users u ON u.id = v.user_id WHERE p.user_id = ? AND v.user_id != ? AND v.created_at > ? AND u.country IS NOT NULL GROUP BY u.country ORDER BY n DESC LIMIT 5', me, me, since).map((r) => ({ code: r.c, people: r.n })),
+    daily, posts });
+});
+app.get('/api/posts/:id/stats', auth, (req, res) => {
+  const p = get('SELECT * FROM posts WHERE id = ? AND user_id = ?', Number(req.params.id), req.user.id); if (!p) return fail(res, 404, 'not_found');
+  res.json(postStats(p));
 });
 // ---------- circles ----------
 app.get('/api/circles', auth, (req, res) => {
@@ -2630,6 +2775,11 @@ const CURATE_CATS = ['Videos of cats', 'Videos of dogs', 'Videos of kittens', 'V
   'Videos of Amsterdam', 'Videos of Paris', 'Videos of Berlin', 'Videos of London', 'Videos of Rome', 'Videos of Barcelona', 'Videos of Venice', 'Videos of Prague', 'Videos of Vienna', 'Videos of Lisbon',
   'Videos of cycling', 'Videos of football', 'Videos of skiing', 'Videos of parkour', 'Videos of BMX', 'Videos of dance', 'Videos of concerts', 'Videos of festivals', 'Videos of carnivals', 'Videos of markets',
   'Videos of trams', 'Videos of airplanes', 'Videos of ships', 'Videos of cars', 'Videos of motorcycles', 'Videos of rockets', 'Videos of lightning', 'Videos of volcanoes', 'Videos of auroras', 'Videos of night skies'];
+// Extra-fun categories that young people like most; the curator picks from these more often.
+const FUN_CATS = ['Videos of dogs', 'Videos of cats', 'Videos of kittens', 'Videos of puppies', 'Videos of skateboarding', 'Videos of parkour', 'Videos of BMX', 'Videos of trampolining', 'Videos of breakdancing', 'Videos of dance',
+  'Videos of fireworks', 'Videos of roller coasters', 'Videos of slow motion', 'Slow motion videos', 'Videos of motocross', 'Videos of drifting', 'Videos of snowboarding', 'Videos of surfing', 'Videos of street performers', 'Videos of juggling',
+  'Videos of otters', 'Videos of red pandas', 'Videos of foxes', 'Videos of meerkats', 'Videos of parrots', 'Videos of penguins', 'Videos of seals', 'Videos of goats', 'Videos of dominoes', 'Videos of soap bubbles',
+  'Videos of rockets', 'Videos of lightning', 'Videos of auroras', 'Drone videos', 'Time-lapse videos of cities', 'Videos of hot air balloons', 'Videos of kites', 'Videos of fire', 'Videos of chemistry experiments', 'Videos of magic tricks'];
 const BORING = /\b(test|demo|lecture|interview|screencast|screen ?recording|tutorial|slideshow|presentation|webinar|conference|speech|press|parliament|surgery|medical|animation of|diagram|simulation|chart|graph|map of|microscop|x-ray|ultrasound|scan)\b/i;
 const UA = { 'user-agent': 'KringCurator/1.0 (https://kring.kringapp.workers.dev; European social app) fetch-for-repost' };
 const FREE = /^(public domain|pd|cc0|cc by(-sa)? [0-9.]+( [a-z]{2,3})?|cc-by(-sa)?-[0-9.]+)$/i;
@@ -2642,10 +2792,10 @@ async function getBytes(url, maxMb) {
   return b.length > maxMb * 1048576 ? null : b;
 }
 async function curateSpin({ force = false } = {}) {
-  const ais = all('SELECT * FROM users WHERE is_ai = 1 AND (banned_until IS NULL OR banned_until < ?)', now());
+  const ais = all("SELECT * FROM users WHERE is_ai = 1 AND username != 'weetjes' AND (banned_until IS NULL OR banned_until < ?)", now());
   if (!ais.length) return { ok: false, why: 'no AI accounts' };
   for (let attempt = 0; attempt < 7; attempt++) {
-    const cat = CURATE_CATS[Math.floor(Math.random() * CURATE_CATS.length)];
+    const list = Math.random() < 0.65 ? FUN_CATS : CURATE_CATS, cat = list[Math.floor(Math.random() * list.length)];
     const q = `${COMMONS}?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=50&gcmsort=timestamp&gcmdir=${Math.random() < 0.5 ? 'asc' : 'desc'}&gcmtitle=${encodeURIComponent('Category:' + cat)}&prop=videoinfo&viprop=url|size|mime|derivatives|extmetadata&viurlwidth=640`;
     let pages = [];
     try { pages = (await (await fetch(q, { headers: UA, signal: AbortSignal.timeout(15000) })).json())?.query?.pages || []; } catch { continue; }
@@ -2693,7 +2843,7 @@ async function curateSpin({ force = false } = {}) {
   return { ok: false, why: 'nothing suitable found this time' };
 }
 admin.post('/curate', ownerOnly, async (req, res) => {
-  const n = Math.max(1, Math.min(5, Number(req.body?.count) || 1)), out = [];
+  const n = Math.max(1, Math.min(8, Number(req.body?.count) || 1)), out = [];
   for (let i = 0; i < n; i++) out.push(await curateSpin({ force: true }).catch(() => ({ ok: false })));
   const ok = out.filter((x) => x.ok);
   res.json({ ok: ok.length > 0, posted: ok.length, by: ok[0]?.by, title: ok[0]?.title, items: ok.map((x) => ({ by: x.by, title: x.title })) });
@@ -2778,6 +2928,22 @@ admin.post('/algo', ownerOnly, (req, res) => {
   rankCache.clear(); modLog(req.user, 'algorithm: ' + act, null, JSON.stringify(req.body.weights || ''));
   res.json(algoMetrics(14));
 });
+// ---------- daily challenge (same list as the app) ----------
+const CHALLENGES = [{ tag: 'uitzicht' }, { tag: 'mijnhuisdier' }, { tag: 'eten' }, { tag: 'outfit' }, { tag: 'zonsondergang' }, { tag: 'mijnstad' }, { tag: 'throwback' },
+  { tag: 'skills' }, { tag: 'mijnkamer' }, { tag: 'sport' }, { tag: 'muziek' }, { tag: 'natuur' }, { tag: 'vrienden' }, { tag: 'slowmo' }];
+// ---------- @weetjes: an AI account that posts fun facts ----------
+// The cards are made beforehand by tools/make_facts.py (public/facts/<n>.jpg); the Worker hands them over one by one.
+async function ensureFacts() {
+  let f = get("SELECT * FROM users WHERE username = 'weetjes'");
+  if (!f) {
+    const r = run(`INSERT INTO users (username, email, display_name, pass_hash, birthdate, role, lang, bio, is_ai, created_at)
+      VALUES ('weetjes', 'weetjes@kring.invalid', 'Weetjes 🧠', ?, '2000-01-01', 'user', 'nl', ?, 1, ?)`,
+      await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10), 'Elke dag nieuwe weetjes 🤯 Wist je dat…? Een AI-account van Kring. Fun facts every day.', now());
+    f = get('SELECT * FROM users WHERE id = ?', Number(r.lastInsertRowid));
+    team.log('helper', 'created the @weetjes facts account', '@weetjes', '');
+  }
+  return f;
+}
 // ---------- official @kring account ----------
 // Kring's own account for news and updates. Nobody else can take this name (see names.js). It has no password:
 // the owner opens it from Kring HQ ("Use the Kring account") and it then sits in their account switcher.
@@ -2967,6 +3133,22 @@ async function maintenance() {
   await judgeChain;
   const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date()));
   if (hour >= 8) await team.dailyReport().catch(() => {});
+  // 18:00: once a week, invite people who haven't posted for a week to join today's challenge.
+  if (hour === 18 && now() - Number(meta.get('challenge_sent') || 0) > 20 * 3600e3) {
+    meta.set('challenge_sent', now());
+    const k = get("SELECT id FROM users WHERE username = 'kring'");
+    const quiet = all(`SELECT u.id FROM users u WHERE u.is_ai = 0 AND u.last_seen > ? AND (u.banned_until IS NULL OR u.banned_until < ?)
+      AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.created_at > ?)
+      AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.type = 'challenge' AND n.created_at > ?) LIMIT 3000`, now() - 30 * DAY, now(), now() - 7 * DAY, now() - 6.5 * DAY);
+    const c = CHALLENGES[Math.floor(now() / DAY) % CHALLENGES.length];
+    for (const u of quiet) notify(u.id, k?.id || null, 'challenge', null, c.tag);
+  }
+  // 19:00: warn about streaks (3+ days) that end tonight.
+  if (hour === 19 && now() - Number(meta.get('streak_warned') || 0) > 20 * 3600e3) {
+    meta.set('streak_warned', now());
+    const pairs = all('SELECT DISTINCT MIN(from_id, to_id) a, MAX(from_id, to_id) b FROM messages WHERE created_at > ?', now() - 2 * DAY);
+    for (const { a, b } of pairs.slice(0, 2000)) { const st = streakOf(a, b); if (st.days >= 3 && st.atRisk) { if (!st.todayMe) notify(a, b, 'streak_risk', null, String(st.days)); if (!st.todayThem) notify(b, a, 'streak_risk', null, String(st.days)); } }
+  }
   // Daily: tune the algorithm on real behaviour (A/B tests run by AI Analyst).
   if (hour === 5 && now() - Number(meta.get('algo_tuned') || 0) > 20 * 3600e3) { meta.set('algo_tuned', now()); try { autoTune(); } catch (e) { team.log('analyst', 'auto-tune failed', '', String(e).slice(0, 120)); } }
   // Daily: look for existing accounts whose name pretends to be the owner, staff, a verified account or someone famous.
@@ -2986,11 +3168,11 @@ async function maintenance() {
   // Countdown stickers: tell everyone who asked for a reminder.
   for (const r of all('SELECT * FROM countdown_reminders WHERE at <= ? LIMIT 500', now())) { notify(r.user_id, r.owner_id, 'countdown', null, r.title); run('DELETE FROM countdown_reminders WHERE post_id = ? AND user_id = ?', r.post_id, r.user_id); }
   await huntBots().catch((e) => team.log('bothunter', 'scan failed', '', String(e).slice(0, 120)));
-  // AI accounts post real spins every hour between 7:00 and 23:00 (2 per hour, max 30 a day).
+  // AI accounts post real spins every hour between 7:00 and 23:00 (3 per hour, max 48 a day).
   if (hour >= 7 && hour <= 23 && ENV.CURATOR !== 'off' && now() - Number(meta.get('curate_last') || 0) > 50 * 60e3
-      && get("SELECT COUNT(*) n FROM curated WHERE post_id IS NOT NULL AND source LIKE 'commons:%' AND created_at > ?", now() - DAY).n < 30) {
+      && get("SELECT COUNT(*) n FROM curated WHERE post_id IS NOT NULL AND source LIKE 'commons:%' AND created_at > ?", now() - DAY).n < 48) {
     meta.set('curate_last', now());
-    for (let i = 0; i < 2; i++) await curateSpin().catch((e) => team.log('curator', 'curator failed', '', String(e).slice(0, 120)));
+    for (let i = 0; i < 3; i++) await curateSpin().catch((e) => team.log('curator', 'curator failed', '', String(e).slice(0, 120)));
   }
   // Nightly back-up (around 3–4 in the morning, or when the last one is over a day old).
   const last = get('SELECT created_at FROM backups ORDER BY id DESC LIMIT 1')?.created_at || 0;
@@ -3029,6 +3211,27 @@ export class Kring extends DurableObject {
   async officialAvatar(jpg) {
     const k = await ensureOfficial(); if (k.avatar) return 'has';
     run('UPDATE users SET avatar = ? WHERE id = ?', await media.store(ENV, cleanJpeg(jpg).bytes, 'jpg'), k.id); return 'set';
+  }
+  // @weetjes: which fact should be posted now? A start burst of 8, then one every 2 hours between 8:00 and 22:00.
+  async factDue(total) {
+    const f = await ensureFacts(); const n = Number(meta.get('fact_next') || 0);
+    if (n >= total) return { index: -1 };
+    if (n === 0) return { index: 0, burst: 8, needAvatar: !f.avatar };
+    const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date()));
+    if (hour < 8 || hour > 22 || now() - Number(meta.get('fact_last') || 0) < 115 * 60e3) return { index: -1, needAvatar: !f.avatar };
+    return { index: n, burst: 1, needAvatar: !f.avatar };
+  }
+  async factsAvatar(jpg) { const f = await ensureFacts(); if (!f.avatar) run('UPDATE users SET avatar = ? WHERE id = ?', await media.store(ENV, cleanJpeg(jpg).bytes, 'jpg'), f.id); return 'ok'; }
+  async postFact(i, fa, jpg, ageMs = 0) {
+    if (get('SELECT 1 x FROM curated WHERE source = ?', 'fact:' + i)) { meta.set('fact_next', Math.max(Number(meta.get('fact_next') || 0), i + 1)); return 'already'; }
+    run('INSERT OR IGNORE INTO curated (source, created_at) VALUES (?, ?)', 'fact:' + i, now());
+    const f = await ensureFacts(), img = cleanJpeg(jpg), name = await media.store(ENV, img.bytes, 'jpg');
+    const caption = `${fa.e} ${fa.nl}\n\n🇬🇧 ${fa.en}\n\nWist jij dit al? 👇 #weetje #wistjedat #${fa.t}`;
+    const id = Number(run(`INSERT INTO posts (user_id, kind, caption, media, width, height, is_video, audience, status, ai_generated, created_at) VALUES (?, 'photo', ?, ?, 1080, 1350, 0, 'public', 'ready', 0, ?)`, f.id, caption, name, now() - ageMs).lastInsertRowid);
+    run('UPDATE curated SET post_id = ? WHERE source = ?', id, 'fact:' + i);
+    indexTags(id, caption);
+    meta.set('fact_next', Math.max(Number(meta.get('fact_next') || 0), i + 1)); meta.set('fact_last', now());
+    return 'posted';
   }
   async hasUpdate(id) { return !!get('SELECT 1 x FROM curated WHERE source = ?', 'update:' + id); }
   async postUpdate(u, jpg, mp4, thumb) {
