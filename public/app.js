@@ -29,6 +29,7 @@ function t(key, vars) {
   if (vars) s = s.replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
   return s;
 }
+const I18N_HAS = (k) => !!(I18N.en[k] || I18N[S.lang]?.[k]);
 const nf = (n) => { try { return new Intl.NumberFormat(S.lang, { notation: 'compact', maximumFractionDigits: 1 }).format(n); } catch { return String(n); } };
 function ago(ts) {
   const d = (Date.now() - ts) / 1000;
@@ -316,7 +317,7 @@ function postCard(p) {
     </div>`}
     <div class="post-t">
       ${p.likes ? `<div class="likes" data-likes="${p.id}">${t(p.likes === 1 ? 'likes_one' : 'likes_n', { n: nf(p.likes) })}</div>` : `<div class="likes" data-likes="${p.id}" hidden></div>`}
-      ${p.caption ? `<div class="cap"><a href="#/u/${esc(u.username)}"><b>${esc(u.username)}</b></a> ${richText(p.caption)}</div>` : ''}${creditLine(p)}
+      ${p.caption ? `<div class="cap"><a href="#/u/${esc(u.username)}"><b>${esc(u.username)}</b></a> ${richText(p.caption)}</div>${trBtn(p.caption)}` : ''}${creditLine(p)}
       ${p.tags?.length ? `<div class="tagline">${ic('i-at')} ${t('with_people')} ${p.tags.map((x) => `<a href="#/u/${esc(x.username)}">${esc(x.username)}</a>`).join(', ')}</div>` : ''}
       ${p.comments ? `<button class="more-link" data-a="comments" data-id="${p.id}">${t(p.comments === 1 ? 'view_comment' : 'view_comments', { n: nf(p.comments) })}</button>` : ''}
       <div class="time">${esc(ago(p.createdAt))}${p.status !== 'ready' ? ' · ' + esc(t('status_' + p.status)) : ''}</div>
@@ -331,7 +332,7 @@ function mediaBlock(p, { reelBtn = true } = {}) {
   const ratio = p.width && p.height ? Math.max(p.isVideo ? 0.8 : 0.45, Math.min(1.91, p.width / p.height)) : 1;
   if (p.isVideo) {
     return `<div class="media" data-a="media" data-id="${p.id}" style="aspect-ratio:${Math.max(0.8, ratio)}">
-      <video data-feed src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" muted playsinline loop preload="none" style="height:100%;aspect-ratio:auto"></video>
+      <video data-feed ${p.edit ? `data-edit='${esc(JSON.stringify(p.edit))}'` : ''} src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" muted playsinline loop preload="none" style="height:100%;aspect-ratio:auto"></video>
       ${reelBtn ? `<button class="badge" data-a="open-reel" data-id="${p.id}" aria-label="${t('open_reels')}">${ic('i-reels')}</button>` : ''}
       <span class="snd">${ic(S.muted ? 'i-mute' : 'i-sound')}</span>${ic('i-heart-f', 'pop')}</div>`;
   }
@@ -410,6 +411,7 @@ async function postMenu(id, el) {
   let p; try { p = (await api('/api/posts/' + id)).post; } catch (e) { return toast(errText(e)); }
   const mod = S.me.role !== 'user';
   const b = openSheet(`<div class="list">
+    ${p.mine ? `<button class="menu-li" data-m="stats">${ic('i-grid')}${t('stats_post')}</button>` : ''}
     ${p.mine ? `<button class="menu-li red" data-m="delete">${ic('i-trash')}${t('delete_post')}</button>` : `
       <button class="menu-li red" data-m="report">${ic('i-shield')}${t('report')}</button>
       <button class="menu-li" data-m="user">${av(p.user, 24)}${t('view_profile')}</button>
@@ -421,6 +423,7 @@ async function postMenu(id, el) {
   b.onclick = async (e) => {
     const m = e.target.closest('[data-m]')?.dataset.m; if (!m) return;
     if (m === 'copy') { closeSheet(); sharePost(id); }
+    if (m === 'stats') { closeSheet(); postStats(id); }
     if (m === 'untag') { closeSheet(); await api(`/api/posts/${id}/tag`, { method: 'DELETE' }); toast(t('done')); render(); }
     if (m === 'user') { closeSheet(); go('/u/' + p.user.username); }
     if (m === 'report') reportSheet('post', id);
@@ -471,7 +474,7 @@ async function openComments(id) {
   const one = (c, reply) => `<div class="li cmt ${reply ? 'reply' : ''}" style="align-items:flex-start" data-cid="${c.id}">
       <a href="#/u/${esc(c.user.username)}" data-a="user" data-u="${esc(c.user.username)}">${av(c.user, reply ? 26 : 34)}</a>
       <div class="t"><div><a data-a="user" data-u="${esc(c.user.username)}" href="#/u/${esc(c.user.username)}">${nameTag(c.user)}</a>${c.byAuthor ? ` <span class="chip tiny">${t('author')}</span>` : ''} <span class="muted small">${esc(ago(c.createdAt))}</span></div>
-        <div class="cap">${richText(c.text)}</div>${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}${c.creatorLiked ? `<div class="creator-liked">${ic('i-heart-f')} ${t('liked_by_creator')}</div>` : ''}
+        <div class="cap">${richText(c.text)}</div>${trBtn(c.text)}${c.hidden ? `<small style="color:var(--danger)">${t('comment_hidden')}</small>` : ''}${c.creatorLiked ? `<div class="creator-liked">${ic('i-heart-f')} ${t('liked_by_creator')}</div>` : ''}
         <div class="cmt-acts"><button data-creply="${reply ? c.parentId : c.id}" data-cu="${esc(c.user.username)}">${t('reply')}</button>
           ${c.canDelete ? `<button data-cdel="${c.id}">${t('delete')}</button>` : `<button data-crep="${c.id}">${t('report')}</button>`}</div></div>
       <button class="ib clike ${c.liked ? 'on' : ''}" data-clike="${c.id}" aria-label="${t('like')}">${ic(c.liked ? 'i-heart-f' : 'i-heart')}<span>${c.likes ? nf(c.likes) : ''}</span></button></div>`;
@@ -570,10 +573,11 @@ route(/^\/$/, async () => {
       <a class="ib" href="#/messages" aria-label="${t('messages')}">${ic('i-send')}<span class="dot" data-badge="msg" hidden></span></a>
       <a class="ib" href="#/settings" aria-label="${t('settings')}">${ic('i-settings')}</a></header>
     <div class="feed-tabs"><button data-ft="following" class="${S.query.get('feed') === 'foryou' ? '' : 'on'}">${t('following')}</button><button data-ft="foryou" class="${S.query.get('feed') === 'foryou' ? 'on' : ''}">${t('for_you')}</button></div>
-    ${appNudge()}${challengeCard()}${!S.me.pickedCount && Date.now() - (S.me.createdAt || 0) < 14 * 864e5 ? `<a class="nudge" href="#/settings/interests" style="text-decoration:none;color:inherit"><span style="font-size:28px">✨</span><div class="grow"><b>${t('pick_nudge')}</b><small>${t('pick_nudge_sub')}</small></div></a>` : ''}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
+    ${appNudge()}${challengeCard()}<div id="featured"></div>${!S.me.pickedCount && Date.now() - (S.me.createdAt || 0) < 14 * 864e5 ? `<a class="nudge" href="#/settings/interests" style="text-decoration:none;color:inherit"><span style="font-size:28px">✨</span><div class="grow"><b>${t('pick_nudge')}</b><small>${t('pick_nudge_sub')}</small></div></a>` : ''}<div id="moments" class="moments"></div><div id="sugg"></div><div id="feed"></div><div id="sent" class="load-more"><div class="spin"></div></div>`);
   const forYou = S.query.get('feed') === 'foryou';
   $$('[data-ft]').forEach((b) => (b.onclick = () => go(b.dataset.ft === 'foryou' ? '/?feed=foryou' : '/')));
   if (forYou) { $('#moments').remove(); $('#sugg').remove(); } else { loadMoments(); loadSuggestions(); }
+  loadFeatured($('#featured'));
   let next = null, done = false, count = 0;
   const ap = autoplay(v);
   const load = async () => {
@@ -850,7 +854,7 @@ route(/^\/tag\/([^/]+)$/, async (raw) => {
 });
 route(/^\/explore$/, async () => {
   const v = shell(`<header class="topbar"><div class="grow" style="position:relative"><input class="input" id="q" type="search" placeholder="${t('search')}" autocomplete="off" aria-label="${t('search')}" style="min-height:42px;padding-left:40px"><span style="position:absolute;left:12px;top:10px;color:var(--mut)">${ic('i-search')}</span></div></header>
-    <div id="results"></div><div id="trend" class="trend-row"></div><div id="grid" class="grid3 explore-grid"></div><div id="sent" class="load-more"><div class="spin"></div></div>`, { wide: true });
+    <div id="results"></div><a class="map-cta" href="#/map"><span>🗺️</span><span class="grow"><b>${t('map_title')}</b><small>${t('map_sub')}</small></span>${ic('i-back')}</a><div id="trend" class="trend-row"></div><div id="grid" class="grid3 explore-grid"></div><div id="sent" class="load-more"><div class="spin"></div></div>`, { wide: true });
   let offset = 0, done = false;
   const load = async () => {
     if (done) return;
@@ -936,12 +940,12 @@ function reelHTML(p) {
   // Landscape spins (and any spin on a wide screen) are shown whole on a blurred background instead of being cut off.
   const wide = p.width && p.height && p.width / p.height > 0.8;
   return `<section class="reel ${wide ? 'wide' : ''}" data-reel="${p.id}" ${snd ? `data-keep="${p.music.keep ? 1 : 0}"` : ''} ${p.thumb ? `style="--bgimg:url('${esc(p.thumb)}')"` : ''}>
-    <video src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
+    <video ${p.edit ? `data-edit='${esc(JSON.stringify(p.edit))}'` : ''} src="${esc(vsrc(p))}" poster="${esc(p.thumb || '')}" playsinline loop preload="metadata" ${S.muted || (snd && !p.music.keep) ? 'muted' : ''}></video>
     ${snd ? `<audio data-snd src="${esc(p.music.url)}" loop preload="none"></audio>` : ''}
     <div class="tap-hint">${ic('i-play')}</div>${ic('i-heart-f', 'pop')}<div class="shade"></div>
     <div class="reel-info">
       <div class="row"><a href="#/u/${esc(u.username)}">${av(u, 34)}</a><a href="#/u/${esc(u.username)}" style="color:#fff">${nameTag(u)}</a>${u.id !== S.me.id && p.follow !== 'accepted' ? followBtn(u.id, p.follow, 'btn').replace('blue', '') : ''}</div>
-      ${p.caption ? `<div class="cap">${richText(p.caption)}</div>` : ''}${creditLine(p)}
+      ${p.caption ? `<div class="cap">${richText(p.caption)}</div>${trBtn(p.caption)}` : ''}${creditLine(p)}
       ${p.country ? `<div class="small">${flag(p.country, 16)} ${esc(countryName(p.country))}</div>` : ''}
       ${p.music ? musicChip(p.music, 'on-dark') : ''}
     </div>
@@ -1003,13 +1007,21 @@ route(/^\/p\/(\d+)$/, async (id) => {
 // Daily challenge: one theme per day, to give everyone an easy reason to post something.
 const CHALLENGES = [['uitzicht', '🏞️'], ['mijnhuisdier', '🐶'], ['eten', '🍕'], ['outfit', '👟'], ['zonsondergang', '🌅'], ['mijnstad', '🏙️'], ['throwback', '📼'],
   ['skills', '🤹'], ['mijnkamer', '🛋️'], ['sport', '⚽'], ['muziek', '🎧'], ['natuur', '🌿'], ['vrienden', '🫶'], ['slowmo', '🐢']];
-const todayChallenge = () => CHALLENGES[Math.floor(Date.now() / 864e5) % CHALLENGES.length];
+const todayChallenge = () => { const w = S.weekChallenge; if (w?.tag) return [w.tag, (CHALLENGES.find((c) => c[0] === w.tag) || [0, '🏆'])[1], true]; return CHALLENGES[Math.floor(Date.now() / 864e5) % CHALLENGES.length]; };
+// "Featured today" by the AI Editor: a row of the best posts from real people.
+async function loadFeatured(box) {
+  if (!box) return;
+  let r; try { r = await api('/api/featured'); } catch { return; }
+  if (r.challenge?.tag && S.weekChallenge?.tag !== r.challenge.tag) { S.weekChallenge = r.challenge; $('.ch-card')?.remove(); box.insertAdjacentHTML('beforebegin', challengeCard()); }
+  if (!r.posts.length) return;
+  box.innerHTML = `<div class="feat"><div class="feat-h"><b>⭐ ${t('featured_today')}</b><small class="muted">${t('featured_by')}</small></div><div class="feat-row">${r.posts.map((p) => `<a class="feat-i" href="#/p/${p.id}"><span class="feat-m"><img src="${esc(p.thumb || p.media)}" alt="" loading="lazy">${p.isVideo ? ic('i-play') : ''}</span><span class="feat-u">${av(p.user, 20)}<b>${esc(p.user.username)}</b></span>${p.featuredReason ? `<small>${esc(p.featuredReason)}</small>` : ''}</a>`).join('')}</div></div>`;
+}
 function challengeCard() {
   if (!S.me) return '';
-  const [tag, em] = todayChallenge(), first = !S.me.lastPostAt, quiet = Date.now() - (S.me.lastPostAt || 0) > 3 * 864e5;
+  const [tag, em, week] = todayChallenge(), first = !S.me.lastPostAt, quiet = Date.now() - (S.me.lastPostAt || 0) > 3 * 864e5;
   if (LS.get('ch_hide') === tag || (!first && !quiet)) return '';
   return `<div class="ch-card"><button class="ch-x" data-chx aria-label="${t('close')}">×</button><span class="ch-em">${em}</span><div class="grow">
-    <small>${t(first ? 'ch_first_kicker' : 'ch_kicker')}</small><b>${t('ch_title', { tag: esc(t('ch_' + tag)) })}</b>
+    <small>${t(first ? 'ch_first_kicker' : week ? 'ch_week_kicker' : 'ch_kicker')}</small><b>${t('ch_title', { tag: esc(I18N_HAS('ch_' + tag) ? t('ch_' + tag) : '#' + tag) })}</b>
     <span class="muted small">${first ? t('ch_first_text') : t('ch_text')}</span>
     <div class="row" style="gap:8px;margin-top:10px"><a class="btn sm primary" href="#/create?tag=${tag}">📸 ${t('ch_join')}</a><a class="btn sm" href="#/tag/${tag}">#${tag}</a></div></div></div>`;
 }
@@ -1055,7 +1067,7 @@ route(/^\/create$/, async () => {
     draft.stickers = draft.stickers || []; draft.tags = draft.tags || [];
     const ar = draft.isVideo ? (draft.meta ? draft.meta.width + '/' + draft.meta.height : '9/16') : draft.dims ? draft.dims : '1/1';
     $('#cv').innerHTML = `<div class="seg kind-seg" style="margin:12px 16px 0">${['post', 'moment'].map((k) => `<button data-kind="${k}" class="${draft.kind === k ? 'on' : ''}">${t('kind_' + k)}</button>`).join('')}</div>
-      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar};width:min(100%, calc(70vh * ${arNum(ar)}))">${draft.isVideo ? `<video src="${url}" playsinline muted autoplay loop></video>` : `<img style="filter:${FILTERS[draft.filter || 'none']}" src="${url}" alt="">`}
+      <div class="preview"><div class="stk-frame edit" id="frame" style="aspect-ratio:${ar};width:min(100%, calc(70vh * ${arNum(ar)}))">${draft.isVideo ? `<video ${draft.edit ? `data-edit='${esc(JSON.stringify(draft.edit))}'` : ''} src="${url}" playsinline muted autoplay loop></video>` : `<img style="filter:${FILTERS[draft.filter || 'none']}" src="${url}" alt="">`}
         ${draft.stickers.map((st, i) => stickerHTML(st, i, { edit: true })).join('')}</div>
         ${draft.kind === 'moment' ? `<div class="stk-tools"><button class="stk-add" id="txtadd">Aa</button><button class="stk-add" id="drawbtn" aria-label="${t('draw')}">✎</button><button class="stk-add" id="stkadd">${ic('i-smile')} ${t('stickers')}</button></div>` : ''}
         ${!draft.isVideo && CAN_FILTER ? `<div class="flt-strip">${Object.entries(FILTERS).map(([k, f]) => `<button data-flt="${k}" class="${(draft.filter || 'none') === k ? 'on' : ''}"><img src="${url}" alt="" style="filter:${f}"><span>${t('flt_' + k)}</span></button>`).join('')}</div>` : ''}</div>
@@ -1067,6 +1079,7 @@ route(/^\/create$/, async () => {
       ${optRow('tags', 'i-at', t('tag_people'), draft.tags.length ? esc(draft.tags.map((x) => '@' + x).join(', ')) : t('tag_people_hint'))}
       ${optRow('country', 'i-flag', t('passport_add'), draft.country ? `${flag(draft.country, 16)} ${esc(countryName(draft.country))}` : t('passport_hint'))}
       ${draft.kind === 'post' ? optRow('capsule', 'i-capsule', t('capsule'), draft.unlockAt ? t('capsule_opens', { date: dateStr(draft.unlockAt) }) : t('capsule_hint')) : ''}
+      ${draft.isVideo && draft.kind === 'post' ? optRow('spinedit', 'i-reels', t('spin_edit'), draft.edit ? t('spin_edited', { s: (((draft.edit.end || draft.meta?.duration || 0) - draft.edit.start) / draft.edit.speed).toFixed(1), x: draft.edit.speed }) : t('spin_edit_hint')) : ''}
       ${optRow('music', 'i-music', t('add_music'), draft.music ? esc(draft.music.title + (draft.music.artist ? ' · ' + draft.music.artist : '')) : t(draft.isVideo ? 'add_music_hint_video' : 'add_music_hint'))}
       <label class="opt-row"><span class="ic">${ic('i-bot')}</span><span class="grow"><b>${t('made_with_ai')}</b><small>${t('made_with_ai_hint')}</small></span><span class="switch"><input type="checkbox" id="aigen" ${draft.aiGenerated ? 'checked' : ''}><i></i></span></label>
       <div class="pad"><div class="bar" id="bar" hidden><i></i></div><button class="btn primary block" id="share">${t(draft.kind === 'moment' ? 'share_moment' : draft.isVideo ? 'share_reel' : 'share')}</button>
@@ -1084,6 +1097,7 @@ route(/^\/create$/, async () => {
     bindStickerEditor($('#frame'), draft.stickers, () => stepDetails());
     $('#aigen').onchange = (e) => { draft.aiGenerated = e.target.checked; };
     $$('[data-o]').forEach((b) => (b.onclick = () => ({ tags: () => tagSheet(draft.tags, (list) => { draft.tags = list; stepDetails(); }), aud: audienceSheet, country: () => countrySheet((c) => { draft.country = c; stepDetails(); }, !!draft.country), capsule: capsuleSheet,
+      spinedit: () => spinEditor(url, draft.meta, draft.edit, (ed) => { draft.edit = ed; stepDetails(); }),
       music: () => musicSheet({ sounds: true, video: draft.isVideo, current: draft.music, keepOriginal: draft.keepOriginal }, (m, keep) => { draft.music = m; draft.keepOriginal = keep; stepDetails(); }) })[b.dataset.o]()));
     $('#share').onclick = submit;
   };
@@ -1124,6 +1138,7 @@ route(/^\/create$/, async () => {
     if (!draft.isVideo && draft.filter && draft.filter !== 'none') { try { draft.blob = await bakeFilter(draft.blob, FILTERS[draft.filter]); draft.filter = 'none'; } catch {} }
     fd.append('file', draft.blob || draft.file, draft.isVideo ? draft.file.name : 'photo.jpg');
     if (draft.isVideo && draft.meta) {
+      if (draft.edit) fd.append('edit', JSON.stringify(draft.edit));
       fd.append('duration', draft.meta.duration); fd.append('width', draft.meta.width); fd.append('height', draft.meta.height);
       if (draft.meta.thumb) fd.append('thumb', draft.meta.thumb, 'thumb.jpg');
       for (const fr of draft.meta.frames) fd.append('frames', fr, 'frame.jpg');
@@ -1480,7 +1495,7 @@ route(/^\/u\/([a-z0-9._]+)(?:\/(followers|following))?$/, async (username, list)
       ${d.duos?.length ? `<div class="chips" style="margin-top:6px">${d.duos.map((x) => `<a class="chip" href="#/d/${esc(x.handle)}">${ic('i-users')} ${esc(x.name)}</a>`).join('')}</div>` : ''}
       <div class="hl-row" id="hlrow"></div>
       ${d.followsYou ? `<span class="chip">${t('follows_you')}</span>` : ''}
-      <div class="prof-btns">${me ? `<a class="btn" href="#/settings/edit">${t('edit_profile')}</a><a class="btn" href="#/albums">${t('albums')}</a><button class="btn" data-a="share-profile">${t('share_profile')}</button>`
+      <div class="prof-btns">${me ? `<a class="btn" href="#/settings/edit">${t('edit_profile')}</a><a class="btn" href="#/stats">${t('stats_btn')}</a><a class="btn" href="#/albums">${t('albums')}</a><button class="btn" data-a="share-profile">${t('share_profile')}</button>`
         : `${followBtn(u.id, d.follow, 'btn')}<a class="btn" href="#/messages/${u.id}">${t('message')}</a><button class="btn" style="flex:0 0 44px;padding:0" id="pmenu" aria-label="${t('options')}">${ic('i-dots')}</button>`}</div>
     </div>
     ${d.canView ? `<div class="tabs">${tabs.map(([k, i]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}" aria-label="${t('tab_' + k)}">${ic(i)}</button>`).join('')}</div><div id="tabv"></div>`
@@ -1575,6 +1590,7 @@ route(/^\/notifications$/, async () => {
       case 'story_share': return t('n_story_share', { u: who });
       case 'staff_2fa': return t('n_staff_2fa');
       case 'challenge': return t('n_challenge', { tag: esc(n.text || '') });
+      case 'featured': return t('n_featured');
       case 'group_added': return t('n_group_added', { u: who, name: esc(n.text || '') });
       case 'streak_risk': return t('n_streak_risk', { u: who, n: esc(n.text || '') });
       case 'story_answer': return t('n_story_answer', { u: who, text: esc(n.text || '') });
@@ -1610,14 +1626,99 @@ function appealSheet(type, id) {
 
 // ---------------------------------------------------------------- MESSAGES
 route(/^\/messages$/, async () => {
-  shell(topbar(t('messages'), { right: `<button class="ib" id="newdm" aria-label="${t('new_message')}">${ic('i-plus')}</button>` }) + '<div id="mv"><div class="spin"></div></div>');
-  const { conversations } = await api('/api/conversations');
-  $('#mv').innerHTML = conversations.length ? `<div class="list">${conversations.map((c) => `<a class="li ${c.unread ? 'unread' : ''}" href="#/messages/${c.user.id}">${av(c.user, 52)}<div class="t">${nameTag(c.user)}<small>${c.lastMine ? t('you') + ': ' : ''}${esc(c.last)} · ${esc(ago(c.at))}</small></div>${c.unread ? `<span class="dot" style="position:static">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</a>`).join('')}</div>`
+  shell(topbar(t('messages'), { right: `<button class="ib" id="newgrp" aria-label="${t('new_group')}">${ic('i-users')}</button><button class="ib" id="newdm" aria-label="${t('new_message')}">${ic('i-plus')}</button>` }) + '<div id="mv"><div class="spin"></div></div>');
+  const [{ conversations }, { chats }] = await Promise.all([api('/api/conversations'), api('/api/chats').catch(() => ({ chats: [] }))]);
+  const items = [...conversations.map((c) => ({ ...c, kind: 'dm' })), ...chats.map((c) => ({ ...c, kind: 'group' }))].sort((a, b) => b.at - a.at);
+  const fire = (c) => c.streak >= 2 ? `<span class="streak ${c.streakRisk ? 'risk' : ''}" title="${t('streak_days', { n: c.streak })}">🔥${c.streak}${c.streakRisk ? '⏳' : ''}</span>` : '';
+  const unread = (n) => n ? `<span class="dot" style="position:static">${n > 99 ? '99+' : n}</span>` : '';
+  $('#mv').innerHTML = items.length ? `<div class="list">${items.map((c) => c.kind === 'group'
+    ? `<a class="li ${c.unread ? 'unread' : ''}" href="#/groups/${c.id}">${groupAv(c.members, 52)}<div class="t"><b>${esc(c.name)}</b><small>${esc(c.last || t('group_n_members', { n: c.count }))} · ${esc(ago(c.at))}</small></div>${c.muted ? ic('i-mute') : ''}${unread(c.unread)}</a>`
+    : `<a class="li ${c.unread ? 'unread' : ''}" href="#/messages/${c.user.id}">${av(c.user, 52)}<div class="t">${nameTag(c.user)}<small>${c.lastMine ? t('you') + ': ' : ''}${esc(c.last)} · ${esc(ago(c.at))}</small></div>${fire(c)}${unread(c.unread)}</a>`).join('')}</div>
+    ${conversations.some((c) => c.streak >= 2) ? `<p class="hint pad">${t('streak_hint')}</p>` : ''}`
     : empty('i-send', t('no_messages'), t('no_messages_text'));
   $('#newdm').onclick = () => {
     openSheet(`<h3>${t('new_message')}</h3><div class="body"><input class="input" id="dq" type="search" placeholder="${t('search')}" autofocus></div><div class="list" id="dr"></div>`);
     let tm; $('#dq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(async () => { const q = e.target.value.trim(); if (!q) return ($('#dr').innerHTML = ''); const { users } = await api('/api/search?q=' + encodeURIComponent(q)); $('#dr').innerHTML = users.filter((u) => u.id !== S.me.id).map((u) => `<a class="li" href="#/messages/${u.id}">${av(u, 40)}<div class="t">${nameTag(u)}<small>${esc(u.displayName)}</small></div></a>`).join(''); }, 200); };
   };
+  $('#newgrp').onclick = () => pickPeople({ title: t('new_group'), withName: true, button: t('create_group') }, async (ids, name) => { const r = await api('/api/chats', { method: 'POST', body: { name, members: ids } }); go('/groups/' + r.id); });
+});
+// Small stacked avatars for a group.
+function groupAv(members, size) {
+  const m = (members || []).filter((u) => u.id !== S.me?.id).slice(0, 2);
+  if (m.length < 2) return av(m[0] || S.me, size);
+  return `<span class="gav" style="width:${size}px;height:${size}px">${av(m[0], Math.round(size * 0.68))}${av(m[1], Math.round(size * 0.68))}</span>`;
+}
+// Sheet to pick people (for a new group, or to add members). Suggests people you follow.
+async function pickPeople({ title, withName = false, button }, done) {
+  const picked = new Map();
+  const b = openSheet(`<h3>${esc(title)}</h3><div class="body">${withName ? `<input class="input" id="gname" maxlength="50" placeholder="${t('group_name_ph')}" style="margin-bottom:8px">` : ''}
+    <div class="chips" id="gsel"></div><input class="input" id="gq" type="search" placeholder="${t('search')}"></div><div class="list" id="gres"><div class="spin"></div></div>
+    <div class="body"><button class="btn primary block" id="gok" disabled>${esc(button)}</button></div>`);
+  const sel = () => { b.querySelector('#gsel').innerHTML = [...picked.values()].map((u) => `<button class="chip on" data-un="${u.id}">${esc(u.username)} ×</button>`).join(''); b.querySelector('#gok').disabled = !picked.size || (withName && !b.querySelector('#gname').value.trim()); b.querySelectorAll('[data-pick]').forEach((x) => x.classList.toggle('on', picked.has(Number(x.dataset.pick)))); };
+  const show = (users) => { b.querySelector('#gres').innerHTML = users.filter((u) => u.id !== S.me.id).map((u) => `<button class="li pick" data-pick="${u.id}">${av(u, 40)}<div class="t">${nameTag(u)}<small>${esc(u.displayName)}</small></div><span class="tick">${ic('i-check')}</span></button>`).join('') || `<p class="muted small pad">${t('nothing_found')}</p>`; b._users = new Map([...(b._users || []), ...users.map((u) => [u.id, u])]); sel(); };
+  try { const r = await api('/api/share-targets'); show(r.users || []); } catch { show([]); }
+  let tm; b.querySelector('#gq').oninput = (e) => { clearTimeout(tm); tm = setTimeout(async () => { const q = e.target.value.trim(); if (!q) return; const { users } = await api('/api/search?q=' + encodeURIComponent(q)); show(users); }, 200); };
+  b.querySelector('#gname')?.addEventListener('input', sel);
+  b.onclick = async (e) => {
+    const p = e.target.closest('[data-pick]'), un = e.target.closest('[data-un]');
+    if (p) { const id = Number(p.dataset.pick); if (picked.has(id)) picked.delete(id); else if (picked.size < 31) picked.set(id, b._users.get(id)); sel(); }
+    if (un) { picked.delete(Number(un.dataset.un)); sel(); }
+    if (e.target.closest('#gok')) { try { await done([...picked.keys()], b.querySelector('#gname')?.value.trim()); closeSheet(); } catch (err) { toast(errText(err)); } }
+  };
+}
+route(/^\/groups\/(\d+)$/, async (id) => {
+  shell(`<div id="th">${topbar('…')}</div><div class="chat"><div class="msgs" id="msgs"><div class="spin"></div></div><form class="composer" id="mf"><input class="input" id="mt" maxlength="2000" placeholder="${t('message_placeholder')}" autocomplete="off"><button class="btn primary" aria-label="${t('send')}">${ic('i-send')}</button></form></div>`);
+  let lastId = 0, first = true, chat = null, lastFrom = 0;
+  const draw = (msgs) => {
+    const box = $('#msgs'); if (first) box.innerHTML = '';
+    let lastT = Number(box.dataset.lt || 0);
+    for (const m of msgs) {
+      if (m.createdAt - lastT > 3600e3) { box.insertAdjacentHTML('beforeend', `<div class="msg-time">${esc(new Date(m.createdAt).toLocaleString(S.lang, { weekday: 'short', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' }))}</div>`); lastFrom = 0; }
+      lastT = m.createdAt;
+      if (m.system) { box.insertAdjacentHTML('beforeend', `<div class="msg-sys">${esc(m.text)}</div>`); lastFrom = 0; }
+      else {
+        const who = !m.mine && m.user && m.user.id !== lastFrom ? `<a class="msg-who" href="#/u/${esc(m.user.username)}">${av(m.user, 22)}<b>${esc(m.user.displayName || m.user.username)}</b></a>` : '';
+        if (m.post) box.insertAdjacentHTML('beforeend', `${who}<div class="msg-post ${m.mine ? 'me' : ''}">${m.post.gone ? `<div class="msg muted">${t('post_gone')}</div>` : `<a class="shared-card" href="#/p/${m.post.id}"><img src="${esc(m.post.thumb)}" alt=""></a>`}</div>`);
+        if (m.text) box.insertAdjacentHTML('beforeend', `${m.post ? '' : who}<div class="msg ${m.mine ? 'me' : ''} ${who ? '' : 'cont'}">${richText(m.text)}</div>`);
+        lastFrom = m.mine ? -1 : m.user?.id || 0;
+      }
+      lastId = Math.max(lastId, m.id);
+    }
+    box.dataset.lt = lastT;
+    if (msgs.length || first) box.scrollTop = box.scrollHeight;
+  };
+  const head = () => {
+    $('#th').innerHTML = `<header class="topbar"><button class="ib" data-a="back">${ic('i-back')}</button><button class="row grow gh" id="ghd">${groupAv(chat.members, 34)}<span class="t"><b>${esc(chat.name)}</b><small class="muted">${t('group_n_members', { n: chat.count })}</small></span></button><button class="ib" id="thm" aria-label="${t('options')}">${ic('i-dots')}</button></header>`;
+    $('#ghd').onclick = $('#thm').onclick = groupMenu;
+  };
+  const groupMenu = () => {
+    const b = openSheet(`<h3>${esc(chat.name)}</h3><div class="list">${chat.members.map((u) => `<div class="li">${av(u, 36)}<a class="t grow" href="#/u/${esc(u.username)}">${nameTag(u)}</a>${chat.owner && u.id !== S.me.id ? `<button class="btn sm" data-rm="${u.id}">${t('remove')}</button>` : ''}</div>`).join('')}</div>
+      <div class="list"><button class="menu-li" data-g="add">${ic('i-plus')}<span class="grow">${t('group_add')}</span></button><button class="menu-li" data-g="name">${ic('i-text')}<span class="grow">${t('group_rename')}</span></button>
+      <button class="menu-li" data-g="mute">${ic(chat.muted ? 'i-sound' : 'i-mute')}<span class="grow">${chat.muted ? t('group_unmute') : t('group_mute')}</span></button><button class="menu-li red" data-g="leave">${ic('i-back')}<span class="grow">${t('group_leave')}</span></button></div>`);
+    b.onclick = async (e) => {
+      const rm = e.target.closest('[data-rm]'), g = e.target.closest('[data-g]')?.dataset.g;
+      try {
+        if (rm) { await api(`/api/chats/${id}/settings`, { method: 'POST', body: { remove: Number(rm.dataset.rm) } }); closeSheet(); await reload(); }
+        if (g === 'add') { closeSheet(); pickPeople({ title: t('group_add'), button: t('add') }, async (ids) => { await api(`/api/chats/${id}/members`, { method: 'POST', body: { members: ids } }); await reload(); }); }
+        if (g === 'name') { const s2 = openSheet(`<h3>${t('group_rename')}</h3><div class="body"><input class="input" id="gn2" maxlength="50" value="${esc(chat.name)}" style="margin-bottom:8px"><button class="btn primary block" id="gn2ok">${t('save')}</button></div>`);
+          s2.querySelector('#gn2ok').onclick = async () => { const v = s2.querySelector('#gn2').value.trim(); if (!v) return; try { await api(`/api/chats/${id}/settings`, { method: 'POST', body: { name: v } }); closeSheet(); await reload(); } catch (err) { toast(errText(err)); } }; }
+        if (g === 'mute') { await api(`/api/chats/${id}/settings`, { method: 'POST', body: { muted: !chat.muted } }); closeSheet(); await reload(); }
+        if (g === 'leave' && await confirmSheet(t('group_leave'), t('group_leave_q'), t('leave'))) { await api(`/api/chats/${id}/leave`, { method: 'POST' }); go('/messages'); }
+      } catch (err) { toast(errText(err)); }
+    };
+  };
+  const poll = async () => {
+    try { const r = await api(`/api/chats/${id}?after=${lastId}`); const changed = !chat || chat.name !== r.chat.name || chat.count !== r.chat.count; chat = r.chat; if (changed) head();
+      if (r.messages.length || first) draw(r.messages); first = false; refreshBadges(); } catch (e) { if (first) { $('#msgs').innerHTML = empty('i-users', t('not_found'), ''); $('#mf').remove(); } }
+  };
+  const reload = async () => { chat = null; await poll(); };
+  await poll();
+  const timer = setInterval(poll, 4000);
+  $('#mf') && ($('#mf').onsubmit = async (e) => {
+    e.preventDefault(); const inp = $('#mt'); const v = inp.value.trim(); if (!v) return; inp.value = '';
+    try { await api(`/api/chats/${id}/messages`, { method: 'POST', body: { text: v } }); await poll(); } catch (err) { inp.value = v; toast(errText(err)); }
+  });
+  return () => clearInterval(timer);
 });
 route(/^\/messages\/(\d+)$/, async (uid) => {
   shell(`<div id="th">${topbar('…')}</div><div class="chat"><div class="msgs" id="msgs"><div class="spin"></div></div><form class="composer" id="mf"><input class="input" id="mt" maxlength="2000" placeholder="${t('message_placeholder')}" autocomplete="off" aria-label="${t('message')}"><button>${t('send')}</button></form></div>`);
@@ -1639,7 +1740,7 @@ route(/^\/messages\/(\d+)$/, async (uid) => {
     try {
       const r = await api(`/api/messages/${uid}?after=${lastId}`);
       if (first) {
-        $('#th').innerHTML = `<header class="topbar"><button class="ib" data-a="back">${ic('i-back')}</button><a class="row grow" href="#/u/${esc(r.user.username)}">${av(r.user, 32)}${nameTag(r.user)}</a><button class="ib" id="thm" aria-label="${t('options')}">${ic('i-dots')}</button></header>`;
+        $('#th').innerHTML = `<header class="topbar"><button class="ib" data-a="back">${ic('i-back')}</button><a class="row grow" href="#/u/${esc(r.user.username)}">${av(r.user, 32)}${nameTag(r.user)}</a>${r.streak?.days >= 2 ? `<span class="streak ${r.streak.atRisk ? 'risk' : ''}" title="${t('streak_days', { n: r.streak.days })}">🔥${r.streak.days}${r.streak.atRisk ? '⏳' : ''}</span>` : ''}<button class="ib" id="thm" aria-label="${t('options')}">${ic('i-dots')}</button></header>`;
         $('#thm').onclick = () => { const b = openSheet(`<div class="list"><a class="menu-li" href="#/u/${esc(r.user.username)}">${t('view_profile')}</a><button class="menu-li red" data-m="rep">${t('report')}</button><button class="menu-li red" data-m="blk">${t('block_user', { u: r.user.username })}</button></div>`);
           b.onclick = (e) => { const m = e.target.closest('[data-m]')?.dataset.m; if (m === 'rep') reportSheet('user', r.user.id); if (m === 'blk') { closeSheet(); blockUser(r.user); } }; };
         if (!r.canMessage) { $('#mf').innerHTML = `<p class="muted small center grow">${t('cannot_message')}</p>`; }
@@ -1658,6 +1759,136 @@ route(/^\/messages\/(\d+)$/, async (uid) => {
     try { await api('/api/messages/' + uid, { method: 'POST', body: { text: v } }); if ($('#msgs .empty')) { $('#msgs').innerHTML = ''; } await poll(); } catch (err) { inp.value = v; toast(errText(err)); }
   };
   return () => clearInterval(timer);
+});
+
+// ---------------------------------------------------------------- EUROPE MAP
+// Where is Kring posting? Countries colour by the number of posts in the last 30 days; tap one to see its posts.
+route(/^\/map$/, async () => {
+  const v = shell(topbar(t('map_title')) + `<div class="map-wrap"><div class="map-box" id="mapbox"><div class="spin"></div></div><div class="map-top" id="maptop"></div><div id="mapsel"><p class="muted small center pad">${t('map_hint')}</p></div></div>`, { wide: true });
+  const [geo, data] = await Promise.all([S.geo || fetch('/europe.json').then((r) => r.json()), api('/api/map')]); S.geo = geo;
+  const counts = new Map(data.countries.map((c) => [c.code, c.posts])), max = Math.max(1, ...counts.values());
+  $('#mapbox').innerHTML = `<svg viewBox="0 0 ${geo.w} ${geo.h}" class="eu-map" role="img" aria-label="${t('map_title')}">${Object.entries(geo.c).map(([code, d]) => { const n = counts.get(code) || 0;
+    return `<path d="${d}" data-cc="${code}" class="${n ? 'has' : ''}" style="--a:${n ? (0.25 + 0.75 * Math.sqrt(n / max)).toFixed(2) : 0}"><title>${esc(countryName(code))}: ${n}</title></path>`; }).join('')}</svg>
+    <div class="map-legend"><span>${t('map_less')}</span><i></i><span>${t('map_more')}</span></div>`;
+  $('#maptop').innerHTML = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c, n]) => `<button class="chip" data-cc="${c}">${flag(c, 16)} ${esc(countryName(c))} · ${nf(n)}</button>`).join('');
+  const pick = async (code) => {
+    $$('.eu-map path.on').forEach((p) => p.classList.remove('on')); $(`.eu-map path[data-cc="${code}"]`)?.classList.add('on');
+    $('#mapsel').innerHTML = `<div class="map-head">${flag(code, 28)}<div class="grow"><b>${esc(countryName(code))}</b><small class="muted">${t('map_posts', { n: nf(counts.get(code) || 0) })}</small></div></div><div class="spin"></div>`;
+    try { const r = await api('/api/map/' + code); $('#mapsel .spin')?.remove(); $('#mapsel').insertAdjacentHTML('beforeend', r.posts.length ? `<div class="grid3">${r.posts.map(gridCell).join('')}</div>` : `<p class="muted small center pad">${t('map_empty')}</p>`); $('#mapsel').scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) { toast(errText(e)); }
+  };
+  v.addEventListener('click', (e) => { const c = e.target.closest('[data-cc]'); if (c) pick(c.dataset.cc); });
+});
+
+// ---------------------------------------------------------------- TRANSLATE
+// "See translation" under captions and comments that look like another language (a quick word check; the AI translates).
+const LANG_WORDS = { nl: 'de het een en van is dat niet ik je we zijn op met voor maar ook wat dit naar mijn', en: 'the and is are you to of in it that this with my for was have not what so', de: 'der die das und ist ich nicht ein eine mit sie es auf für zu den auch mein wir', fr: 'le la les et est je pas un une avec des que du en pour sur mon il nous', es: 'el la los las y es de que en un una con por para mi no lo muy', it: 'il la di che e un una per non sono mi con del della gli anche', pl: 'i w nie na to jest się że z do jak co ale tak mój', pt: 'o a os as e de que em um uma com não para meu muito' };
+const LW = Object.fromEntries(Object.entries(LANG_WORDS).map(([k, v]) => [k, new Set(v.split(' '))]));
+function guessLang(text) {
+  const w = String(text).toLowerCase().replace(/[#@][\p{L}\p{N}_.]+/gu, ' ').split(/[^\p{L}]+/u).filter(Boolean); if (w.length < 3) return null;
+  let best = null, score = 0; for (const [k, set] of Object.entries(LW)) { const s = w.filter((x) => set.has(x)).length; if (s > score) { best = k; score = s; } }
+  return score >= 1 ? best : null;
+}
+const trBtn = (text) => { const l = guessLang(text); return l && l !== S.lang ? `<button class="tr-btn" data-tr>${t('see_translation')}</button>` : ''; };
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-tr]'); if (!b) return; e.stopPropagation();
+  const cap = b.previousElementSibling?.classList.contains('cap') ? b.previousElementSibling : b.parentElement.querySelector('.cap');
+  if (!cap) return;
+  if (b.dataset.orig) { cap.innerHTML = b.dataset.orig; delete b.dataset.orig; b.textContent = t('see_translation'); return; }
+  const strong = cap.querySelector(':scope > a:first-child'); const prefix = strong ? strong.outerHTML + ' ' : '';
+  const text = (strong ? cap.textContent.slice(strong.textContent.length) : cap.textContent).trim();
+  b.disabled = true; b.textContent = t('translating');
+  try { const r = await api('/api/translate', { method: 'POST', body: { text, to: S.lang } }); b.dataset.orig = cap.innerHTML; cap.innerHTML = prefix + richText(r.text); b.textContent = t('see_original'); }
+  catch (err) { b.textContent = t('see_translation'); toast(errText(err)); } finally { b.disabled = false; }
+}, true);
+
+// ---------------------------------------------------------------- CREATOR STATISTICS
+route(/^\/stats$/, async () => {
+  shell(topbar(t('stats_title')) + `<div id="stv"><div class="spin"></div></div>`, { wide: true });
+  let days = 28;
+  const draw = async () => {
+    const r = await api('/api/me/stats?days=' + days);
+    const maxV = Math.max(1, ...r.daily.map((d) => d.views)), sorted = [...r.posts].sort((a, b) => b.views - a.views);
+    const kpi = (v, label, sub = '') => `<div class="kpi"><b>${nf(v)}</b><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+    $('#stv').innerHTML = `<div class="pad"><div class="seg" style="max-width:320px">${[7, 28, 90].map((d) => `<button data-days="${d}" class="${d === days ? 'on' : ''}">${t('stats_days', { n: d })}</button>`).join('')}</div></div>
+      <div class="kpis" style="padding:0 16px">${kpi(r.reach, t('stats_reach'), t('stats_reach_sub'))}${kpi(r.totals.views, t('stats_views'))}${kpi(r.profileVisits, t('stats_visits'))}${kpi(r.newFollowers, t('stats_new_followers'), t('stats_total', { n: nf(r.followers) }))}${kpi(r.totals.likes, t('likes'))}${kpi(r.totals.saves, t('stats_saves'))}${kpi(r.totals.shares, t('stats_shares'))}${kpi(r.totals.comments, t('comments'))}</div>
+      <div class="card"><h4>${t('stats_views_per_day')}</h4><div class="st-chart">${r.daily.map((d) => `<div title="${d.day}: ${d.views}"><i style="height:${Math.round((d.views / maxV) * 100)}%"></i></div>`).join('')}</div><div class="st-axis"><span>${r.daily[0]?.day || ''}</span><span>${r.daily.at(-1)?.day || ''}</span></div></div>
+      ${r.topCountries.length ? `<div class="card"><h4>${t('stats_countries')}</h4>${r.topCountries.map((c) => `<div class="ar-bar"><span class="ar-l">${flag(c.code, 16)} ${esc(countryName(c.code))}</span><span class="ar-track"><i style="width:${Math.round((c.people / r.topCountries[0].people) * 100)}%"></i></span><b>${nf(c.people)}</b><em></em></div>`).join('')}</div>` : ''}
+      <div class="card"><h4>${t('stats_posts')}</h4>${sorted.length ? `<div class="st-posts">${sorted.map((p) => `<button class="st-post" data-sp="${p.id}"><span class="st-th">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy">` : ''}${p.kind === 'reel' ? ic('i-play') : ''}</span>
+        <span class="grow"><b>${nf(p.views)} ${t('stats_views').toLowerCase()}</b><small>${p.kind === 'reel' ? t('stats_avg_watch', { s: p.avgWatchS }) + ' · ' + t('stats_completion', { p: p.completion }) : ''}${p.kind === 'reel' ? ' · ' : ''}♥ ${nf(p.likes)} · 💬 ${nf(p.comments)} · 🔖 ${nf(p.saves)}</small><small class="muted">${esc(p.caption || '')} · ${esc(ago(p.createdAt))}</small></span></button>`).join('')}</div>` : `<p class="muted small">${t('stats_no_posts')}</p>`}</div>
+      <p class="hint pad">${t('stats_note')}</p>`;
+  };
+  await draw();
+  $('#stv').addEventListener('click', async (e) => { const d = e.target.closest('[data-days]'); if (d) { days = Number(d.dataset.days); await draw(); } const sp = e.target.closest('[data-sp]'); if (sp) postStats(sp.dataset.sp); });
+});
+async function postStats(id) {
+  let p; try { p = await api(`/api/posts/${id}/stats`); } catch (e) { return toast(errText(e)); }
+  const row = (k, v) => `<div class="kpi"><b>${v}</b><span>${k}</span></div>`;
+  openSheet(`<h3>${t('stats_post')}</h3><div class="body"><div class="row" style="gap:12px;margin-bottom:12px">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:12px">` : ''}<div class="grow"><small class="muted">${esc(p.caption || '')}</small><br><small class="muted">${esc(dateStr(p.createdAt))}</small></div></div>
+    <div class="kpis tight">${row(t('stats_views'), nf(p.views))}${p.kind === 'reel' ? row(t('stats_avg'), p.avgWatchS + ' s') + row(t('stats_full'), p.completion + '%') + row(t('stats_skipped'), p.skips + '%') + row(t('stats_rewatches'), nf(p.rewatches)) : ''}${row(t('likes'), nf(p.likes))}${row(t('comments'), nf(p.comments))}${row(t('stats_saves'), nf(p.saves))}${row(t('stats_shares'), nf(p.shares))}${row(t('stats_reposts'), nf(p.reposts))}</div>
+    <a class="btn block" href="#/p/${p.id}" style="margin-top:12px">${t('view_post')}</a></div>`);
+}
+
+// ---------------------------------------------------------------- SPIN EDITOR
+// Trim (start/end) and speed. The video file stays the same: the settings are saved with the spin and used when it plays.
+function spinEditor(url, meta, cur, onDone) {
+  const dur = Math.max(1, meta?.duration || 10), st = { start: 0, end: dur, speed: 1, ...(cur || {}) }; if (!st.end) st.end = dur;
+  const b = openSheet(`<h3>${t('spin_edit')}</h3><div class="body"><div class="se-prev"><video src="${url}" playsinline muted autoplay loop></video></div>
+    <div class="se-trim"><div class="se-sel"></div><input type="range" id="se0" min="0" max="${dur}" step="0.1" value="${st.start}" aria-label="${t('spin_start')}"><input type="range" id="se1" min="0" max="${dur}" step="0.1" value="${st.end}" aria-label="${t('spin_end')}"></div>
+    <div class="row small muted" style="justify-content:space-between"><span id="sel0"></span><b id="selen"></b><span id="sel1"></span></div>
+    <h5 style="margin:14px 0 6px">${t('spin_speed')}</h5><div class="seg">${[0.5, 1, 1.5, 2].map((x) => `<button data-sp="${x}" class="${st.speed === x ? 'on' : ''}">${x}×</button>`).join('')}</div>
+    <div class="row" style="gap:8px;margin-top:16px"><button class="btn grow" id="sereset">${t('reset')}</button><button class="btn primary grow" id="seok">${t('done')}</button></div></div>`);
+  const v = b.querySelector('video'), s0 = b.querySelector('#se0'), s1 = b.querySelector('#se1');
+  const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}.${Math.floor((x * 10) % 10)}`;
+  const paint = () => { b.querySelector('.se-sel').style.cssText = `left:${(st.start / dur) * 100}%;right:${100 - (st.end / dur) * 100}%`; b.querySelector('#sel0').textContent = fmt(st.start); b.querySelector('#sel1').textContent = fmt(st.end); b.querySelector('#selen').textContent = t('spin_length', { s: ((st.end - st.start) / st.speed).toFixed(1) }); v.playbackRate = st.speed; b.querySelectorAll('[data-sp]').forEach((x) => x.classList.toggle('on', Number(x.dataset.sp) === st.speed)); };
+  s0.oninput = () => { st.start = Math.min(Number(s0.value), st.end - 1); s0.value = st.start; v.currentTime = st.start; paint(); };
+  s1.oninput = () => { st.end = Math.max(Number(s1.value), st.start + 1); s1.value = st.end; v.currentTime = Math.max(st.start, st.end - 1.5); paint(); };
+  v.ontimeupdate = () => { if (v.currentTime >= st.end || v.currentTime < st.start - 0.3) v.currentTime = st.start; };
+  b.onclick = (e) => { const sp = e.target.closest('[data-sp]'); if (sp) { st.speed = Number(sp.dataset.sp); paint(); }
+    if (e.target.closest('#sereset')) { st.start = 0; st.end = dur; st.speed = 1; s0.value = 0; s1.value = dur; paint(); }
+    if (e.target.closest('#seok')) { closeSheet(); const edited = st.start > 0.05 || st.end < dur - 0.05 || st.speed !== 1; onDone(edited ? { start: st.start, end: st.end < dur - 0.05 ? st.end : 0, speed: st.speed } : null); } };
+  paint();
+}
+// Playback of edited spins: start at the trim point, loop at the end point, play at the chosen speed.
+const editOf = (v) => { try { return v.dataset.edit ? JSON.parse(v.dataset.edit) : null; } catch { return null; } };
+document.addEventListener('loadedmetadata', (e) => { const v = e.target, ed = v.tagName === 'VIDEO' && editOf(v); if (!ed) return; v.playbackRate = ed.speed || 1; if (ed.start) v.currentTime = ed.start; }, true);
+document.addEventListener('play', (e) => { const v = e.target, ed = v.tagName === 'VIDEO' && editOf(v); if (ed) v.playbackRate = ed.speed || 1; }, true);
+document.addEventListener('timeupdate', (e) => { const v = e.target, ed = v.tagName === 'VIDEO' && editOf(v); if (!ed) return; const s = ed.start || 0, en = ed.end || v.duration;
+  if (v.currentTime >= en - 0.05 || v.currentTime < s - 0.5) { v.currentTime = s; if (v.currentTime >= en - 0.05 && !v.loop) v.pause(); } }, true);
+
+// ---------------------------------------------------------------- CALM MODE
+// Optional daily time limit and break reminders. Time is counted only on this device, only while Kring is open and visible.
+const calm = { get: () => { try { return JSON.parse(localStorage.getItem('kring-calm') || '{}'); } catch { return {}; } }, set: (v) => { try { localStorage.setItem('kring-calm', JSON.stringify(v)); } catch {} } };
+const todayKey = () => new Date().toISOString().slice(0, 10);
+let calmActive = Date.now();
+['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach((ev) => addEventListener(ev, () => { calmActive = Date.now(); }, { passive: true, capture: true }));
+setInterval(() => {
+  if (document.hidden || !S.me || Date.now() - calmActive > 90e3) return; // only count real use
+  const c = calm.get(); if (!c.limit && !c.breakMin) return;
+  if (c.day !== todayKey()) { c.day = todayKey(); c.used = 0; c.extra = 0; c.sinceBreak = 0; c.limitShown = false; }
+  c.used = (c.used || 0) + 15; c.sinceBreak = (c.sinceBreak || 0) + 15; calm.set(c);
+  if (document.querySelector('.calm')) return;
+  if (c.limit && c.used >= (c.limit + (c.extra || 0)) * 60) calmScreen('limit', c);
+  else if (c.breakMin && c.sinceBreak >= c.breakMin * 60) calmScreen('break', c);
+}, 15000);
+function calmScreen(kind, c) {
+  const box = document.createElement('div'); box.className = 'calm';
+  box.innerHTML = `<div class="calm-card"><div class="calm-em">${kind === 'limit' ? '🌙' : '🌿'}</div><h2>${t(kind === 'limit' ? 'calm_limit_title' : 'calm_break_title')}</h2>
+    <p>${t(kind === 'limit' ? 'calm_limit_text' : 'calm_break_text', { m: Math.round((c.used || 0) / 60) })}</p>
+    <button class="btn primary block" data-c="ok">${t(kind === 'limit' ? 'calm_close_app' : 'calm_take_break')}</button><button class="btn block" data-c="more" style="margin-top:8px">${t(kind === 'limit' ? 'calm_15_more' : 'calm_continue')}</button></div>`;
+  document.body.appendChild(box);
+  box.onclick = (e) => { const k = e.target.closest('[data-c]')?.dataset.c; if (!k) return; const x = calm.get(); x.sinceBreak = 0;
+    if (kind === 'limit' && k === 'more') x.extra = (x.extra || 0) + 15; calm.set(x); box.remove();
+    if (k === 'ok') { $$('video').forEach((v) => v.pause()); if (kind === 'limit') go('/settings/calm'); } };
+}
+route(/^\/settings\/calm$/, () => {
+  const c = calm.get(), used = c.day === todayKey() ? Math.round((c.used || 0) / 60) : 0;
+  const opts = (name, list, val) => `<div class="seg">${list.map((m) => `<button data-${name}="${m}" class="${(val || 0) === m ? 'on' : ''}">${m ? t('calm_min', { n: m }) : t('off')}</button>`).join('')}</div>`;
+  const v = shell(topbar(t('calm_title')) + `<div class="pad"><div class="card calm-hero"><span>🌿</span><div><b>${t('calm_today', { m: used })}</b><small class="muted">${t('calm_intro')}</small></div></div>
+    <h4>${t('calm_limit')}</h4><p class="muted small">${t('calm_limit_sub')}</p>${opts('lim', [0, 30, 60, 90, 120], c.limit)}
+    <h4 style="margin-top:22px">${t('calm_break')}</h4><p class="muted small">${t('calm_break_sub')}</p>${opts('brk', [0, 20, 30, 45], c.breakMin)}
+    <p class="hint" style="margin-top:22px">${t('calm_note')}</p></div>`);
+  v.addEventListener('click', (e) => { const l = e.target.closest('[data-lim]'), b = e.target.closest('[data-brk]'); if (!l && !b) return; const x = calm.get();
+    if (l) x.limit = Number(l.dataset.lim); if (b) x.breakMin = Number(b.dataset.brk); x.sinceBreak = 0; calm.set(x); render(); toast(t('saved')); });
 });
 
 // ---------------------------------------------------------------- ALBUMS
@@ -1705,6 +1936,9 @@ route(/^\/settings$/, async () => {
     <label class="menu-li">${ic('i-at')}<span class="grow">${t('who_can_tag')}<small>${t('who_can_tag_sub')}</small></span><select class="input" id="atag" style="width:auto;min-height:38px">${['everyone', 'following', 'nobody'].map((k) => `<option value="${k}" ${(me.allowTags || 'everyone') === k ? 'selected' : ''}>${t('tag_' + k)}</option>`).join('')}</select></label>
     <label class="menu-li">${ic('i-lock')}<span class="grow">${t('private_account')}<small>${t('private_sub')}</small></span><span class="switch"><input type="checkbox" id="priv" ${me.private ? 'checked' : ''}><i></i></span></label>
     <label class="menu-li">${ic('i-reels')}<span class="grow">${t('chrono_feed')}<small>${t('chrono_feed_sub')}</small></span><span class="switch"><input type="checkbox" id="chrono" ${me.chronoFeed ? 'checked' : ''}><i></i></span></label>
+    ${li('#/stats', 'i-grid', t('stats_title'), t('stats_sub'))}
+    ${li('#/settings/calm', 'i-sun', t('calm_title'), t('calm_sub'))}
+    ${li('#/map', 'i-globe', t('map_title'), t('map_sub'))}
     ${li('#/settings/circles', 'i-ring', t('circles'), t('circles_sub'))}
     ${li('#/albums', 'i-album', t('shared_albums'))}
     ${li('#/u/' + me.username + '?tab=saved', 'i-save', t('saved'))}
@@ -2184,18 +2418,20 @@ async function hqOverview(box) {
     ['i-star', 'Analyst', t('agent_analyst'), true, l.online && l.modelReady ? llmTxt : t('ai_rules')],
     ['i-users', 'Bot Hunter', t('agent_bothunter'), true, l.online && l.modelReady ? llmTxt : t('ai_rules')],
     ['i-reels', 'Curator', t('agent_curator'), l.online && l.modelReady, llmTxt],
+    ['i-star', 'Editor', t('agent_editor'), true, l.online && l.modelReady ? llmTxt : t('ai_rules')],
   ];
   box.innerHTML = `
     ${s.appeals || s.reports || s.verify ? `<div class="banner">${ic('i-hq')}<span>${t('hq_attention', { r: s.reports, a: s.appeals, v: s.verify })}</span></div>` : ''}
     <div class="kpis">${[['users', s.users], ['new_24h', s.newUsers], ['active_24h', s.active], ['posts', s.posts], ['open_reports', s.reports], ['open_appeals', s.appeals], ['banned', s.banned], ['ai_actions', s.aiActions], ...(d.role === 'owner' ? [['ad_views', s.adImpressions], ['ad_clicks', s.adClicks]] : [])].map(([k, v]) => `<div class="kpi"><b>${nf(v)}</b><span>${t('kpi_' + k)}</span></div>`).join('')}</div>
     <div class="sect">${t('ai_team')}</div>
     <div class="team">${agents.map(([i, n, desc, on, st]) => `<div class="agent"><span class="ic">${ic(i)}</span><div><b>AI ${n}</b><small>${esc(desc)}</small><small style="margin-top:4px">${dot(on, !on)}${esc(st)}</small></div></div>`).join('')}</div>
-    ${d.role === 'owner' ? `<div class="row wrap" style="gap:8px;margin:0 16px 12px"><button class="btn sm" id="hb">${ic('i-users')} ${t('hunt_now')}</button><button class="btn sm" id="cu">${ic('i-reels')} ${t('curate_now')}</button><button class="btn sm primary" id="offi">${ic('i-check')} ${t('use_official')}</button></div>` : ''}
+    ${d.role === 'owner' ? `<div class="row wrap" style="gap:8px;margin:0 16px 12px"><button class="btn sm" id="hb">${ic('i-users')} ${t('hunt_now')}</button><button class="btn sm" id="cu">${ic('i-reels')} ${t('curate_now')}</button><button class="btn sm" id="edn">${ic('i-star')} ${t('editor_now')}</button><button class="btn sm primary" id="offi">${ic('i-check')} ${t('use_official')}</button></div>` : ''}
     <div class="card"><div class="row"><h4 class="grow">${t('daily_report')}${d.report ? ` · ${esc(d.report.day)}` : ''}</h4>${d.role === 'owner' ? `<button class="btn sm" id="rn">${t('refresh')}</button>` : ''}</div>
       <div class="daily">${d.report ? esc(d.report.summary) : t('no_report')}</div></div>`;
   $('#rn')?.addEventListener('click', async (e) => { e.target.disabled = true; e.target.textContent = '…'; await api('/api/admin/report-now', { method: 'POST' }); render(); });
   $('#hb')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/admin/hunt-bots', { method: 'POST' }); toast(t('hunt_done', r)); } catch (err) { toast(errText(err)); } b.disabled = false; });
   $('#offi')?.addEventListener('click', async () => { try { await api('/api/admin/official/use', { method: 'POST' }); await refreshMe(); toast(t('acc_switched', { u: 'kring' })); go('/u/kring'); render(); } catch (err) { toast(errText(err)); } });
+  $('#edn')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; try { const r = await api('/api/admin/editor/run', { method: 'POST' }); toast(t('editor_done', { n: r.featured || 0 })); } catch (err) { toast(errText(err)); } b.disabled = false; });
   $('#cu')?.addEventListener('click', async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = '…'; try { const r = await api('/api/admin/curate', { method: 'POST', body: { count: 5 } }); toast(r.ok ? t('curate_done_n', { n: r.posted }) : t('curate_none')); } catch (err) { toast(errText(err)); } render(); });
 }
 function hqMedia(p) { if (!p) return ''; const src = p.isVideo ? p.thumb : p.media; return src ? `<a href="${p.isVideo ? esc(p.media) : '#/p/' + p.id}" target="${p.isVideo ? '_blank' : ''}"><img class="media-sm" src="${esc(src)}" alt=""></a>` : ''; }

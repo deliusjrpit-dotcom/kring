@@ -336,6 +336,14 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages(chat_id, id);
+CREATE TABLE IF NOT EXISTS featured (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  rank INTEGER NOT NULL DEFAULT 0,
+  reason TEXT,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, day)
+);
 CREATE TABLE IF NOT EXISTS algo_reports (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   data TEXT NOT NULL,

@@ -203,5 +203,30 @@
     "nl": "Live updates, omlaag trekken om te verversen en een soepelere app"
    }
   ]
+ },
+ {
+  "id": "2026-12-10a",
+  "date": "10 December 2026",
+  "title": {
+   "en": "Groups, streaks & more",
+   "nl": "Groepen, streaks & meer"
+  },
+  "items": [
+   {
+    "emoji": "👥",
+    "en": "Group chats and 🔥 streaks with friends",
+    "nl": "Groepschats en 🔥 streaks met vrienden"
+   },
+   {
+    "emoji": "🗺️",
+    "en": "Europe map, translations and spin editor",
+    "nl": "Europakaart, vertalen en spin-editor"
+   },
+   {
+    "emoji": "⭐",
+    "en": "Featured today, creator stats and calm mode",
+    "nl": "Uitgelicht, statistieken en rustmodus"
+   }
+  ]
  }
 ]

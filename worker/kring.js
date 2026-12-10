@@ -1199,8 +1199,8 @@ app.post('/api/push/subscribe', auth, (req, res) => {
 app.delete('/api/push/subscribe', auth, (req, res) => { run('DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?', String(req.body?.endpoint || ''), req.user.id); res.json({ ok: true }); });
 // What the phone shows after an (empty) push.
 const PUSH_TEXT = {
-  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', group_added: '{u} added you to the group “{t}”', streak_risk: 'Your 🔥 streak with {u} ends tonight – send a message!', challenge: 'Today’s challenge: show your #{t} 📸 Post something and join in!', staff_2fa: 'Mods must turn on two-step verification to keep using Kring HQ', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
-  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', group_added: '{u} heeft je toegevoegd aan de groep “{t}”', streak_risk: 'Je 🔥 streak met {u} stopt vannacht – stuur een bericht!', challenge: 'Uitdaging van vandaag: laat je #{t} zien 📸 Plaats iets en doe mee!', staff_2fa: 'Mods moeten tweestapsverificatie aanzetten om Kring HQ te blijven gebruiken', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
+  en: { like: '{u} liked your post', invite_joined: '{u} joined Kring with your invite', story_answer: '{u} answered your story: {t}', story_share: '{u} shared your post in their story', featured: '⭐ Your post is featured today on Kring!', group_added: '{u} added you to the group “{t}”', streak_risk: 'Your 🔥 streak with {u} ends tonight – send a message!', challenge: 'Today’s challenge: show your #{t} 📸 Post something and join in!', staff_2fa: 'Mods must turn on two-step verification to keep using Kring HQ', countdown: 'Countdown finished: {t}', comment: '{u} commented: {t}', reply: '{u} replied: {t}', follow: '{u} started following you', follow_request: '{u} wants to follow you', tagged: '{u} tagged you', repost: '{u} reposted your post', mention: '{u} mentioned you', mention_comment: '{u} mentioned you: {t}', comment_like: '{u} liked your comment', screenshot: '{u} took a screenshot of your story', duo_invite: '{u} invited you to a duo profile', message: 'New message from {u}', new_login: 'New login on your account: {t}', other: 'You have something new on Kring' },
+  nl: { like: '{u} vindt je post leuk', invite_joined: '{u} heeft zich aangemeld via jouw uitnodiging', story_answer: '{u} reageerde op je story: {t}', story_share: '{u} deelde je post in zijn of haar story', featured: '⭐ Je post staat vandaag in Uitgelicht op Kring!', group_added: '{u} heeft je toegevoegd aan de groep “{t}”', streak_risk: 'Je 🔥 streak met {u} stopt vannacht – stuur een bericht!', challenge: 'Uitdaging van vandaag: laat je #{t} zien 📸 Plaats iets en doe mee!', staff_2fa: 'Mods moeten tweestapsverificatie aanzetten om Kring HQ te blijven gebruiken', countdown: 'Aftellen is klaar: {t}', comment: '{u} reageerde: {t}', reply: '{u} antwoordde: {t}', follow: '{u} volgt je nu', follow_request: '{u} wil je volgen', tagged: '{u} heeft je getagd', repost: '{u} heeft je post herplaatst', mention: '{u} noemde je', mention_comment: '{u} noemde je: {t}', comment_like: '{u} vindt je reactie leuk', screenshot: '{u} maakte een screenshot van je story', duo_invite: '{u} nodigt je uit voor een duo-profiel', message: 'Nieuw bericht van {u}', new_login: 'Nieuwe inlog op je account: {t}', other: 'Je hebt iets nieuws op Kring' },
 };
 app.get('/api/push/latest', auth, (req, res) => {
   const L = PUSH_TEXT[req.user.lang] || PUSH_TEXT.en;
@@ -1425,7 +1425,7 @@ app.get('/api/badges', auth, (req, res) => {
   const id = req.user.id;
   res.json({
     notifications: get('SELECT COUNT(*) n FROM notifications WHERE user_id = ? AND read = 0', id).n,
-    messages: get('SELECT COUNT(*) n FROM messages WHERE to_id = ? AND read = 0', id).n,
+    messages: get('SELECT COUNT(*) n FROM messages WHERE to_id = ? AND read = 0', id).n + get('SELECT COUNT(*) n FROM chat_messages c JOIN chat_members m ON m.chat_id = c.chat_id AND m.user_id = ? WHERE c.id > m.last_read AND (c.from_id IS NULL OR c.from_id != ?) AND m.muted = 0', id, id).n,
     requests: get("SELECT COUNT(*) n FROM follows WHERE followee_id = ? AND status = 'pending'", id).n,
     admin: isMod(req.user) ? get("SELECT (SELECT COUNT(*) FROM reports WHERE status = 'open') + (SELECT COUNT(*) FROM appeals WHERE status = 'open') + (SELECT COUNT(*) FROM verify_requests WHERE status = 'open') n").n : 0,
   });
@@ -2995,6 +2995,61 @@ admin.get('/content-index', ownerOnly, (req, res) => { // eslint-disable-line
   res.json({ total, done, cats: all('SELECT category c, COUNT(*) n FROM content_index GROUP BY category ORDER BY n DESC'), recent: all('SELECT c.* FROM content_index c ORDER BY c.created_at DESC LIMIT 30').map((r) => ({ postId: r.post_id, category: r.category, topics: JSON.parse(r.topics), description: r.description, youthOk: !!r.youth_ok })) });
 });
 admin.post('/content-index/run', ownerOnly, async (req, res) => res.json({ ok: true, filed: await indexContent(Math.min(60, Number(req.body?.count) || 20)) }));
+// ---------- AI Editor: "Featured today" + challenge of the week ----------
+// Every morning the editor picks the best posts from real people (not AI accounts) of the last two days:
+// liked, saved and watched a lot for their size, fun according to the content index, suitable for everyone, never political.
+// Small creators get a fair chance (engagement is measured per view, and one post per person).
+async function editorPick(force = false) {
+  const day = new Date().toISOString().slice(0, 10);
+  if (!force && meta.get('featured_day') === day) return { day, skipped: true };
+  meta.set('featured_day', day);
+  const since = now() - 2 * DAY;
+  const rows = all(`SELECT p.*, c.fun, c.youth_ok, c.description,
+      (SELECT COUNT(*) FROM likes WHERE post_id = p.id) lk, (SELECT COUNT(*) FROM saves WHERE post_id = p.id) sv,
+      (SELECT COUNT(*) FROM comments WHERE post_id = p.id AND status = 'visible') cm, (SELECT COUNT(*) FROM views WHERE post_id = p.id) vw,
+      (SELECT COALESCE(SUM(completed), 0) FROM views WHERE post_id = p.id) dn
+    FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN content_index c ON c.post_id = p.id
+    WHERE p.created_at > ? AND p.status = 'ready' AND p.audience = 'public' AND p.kind IN ('photo','reel') AND p.album_id IS NULL AND COALESCE(p.political, 0) = 0
+      AND u.is_ai = 0 AND u.private = 0 AND COALESCE(u.account_label, '') != 'political' AND (u.banned_until IS NULL OR u.banned_until < ?) AND COALESCE(c.youth_ok, 1) = 1
+    LIMIT 2000`, since, now());
+  const scored = rows.map((p) => { const eng = p.lk * 3 + p.sv * 5 + p.cm * 2 + p.dn; const perView = eng / Math.max(8, p.vw);
+    return { p, score: (perView * 4 + Math.log10(1 + eng)) * (p.fun ? 0.6 + p.fun * 0.08 : 0.9) }; })
+    .filter((x) => x.p.lk + x.p.sv + x.p.cm >= 1).sort((a, b) => b.score - a.score);
+  const seen = new Set(), picks = [];
+  for (const x of scored) { if (seen.has(x.p.user_id)) continue; seen.add(x.p.user_id); picks.push(x); if (picks.length >= 8) break; }
+  run('DELETE FROM featured WHERE day = ?', day);
+  let rank = 0;
+  for (const { p } of picks) {
+    let why = null;
+    if (ENV.AI && ENV.AI_TEAM !== 'off') try {
+      why = await team.llm('You are the friendly editor of the social app Kring. Write why this post is featured today. Answer ONLY JSON {"nl":"max 8 words, Dutch","en":"max 8 words, English"}. Positive, no names of people, no emojis spam (max 1).',
+        `Post: ${p.description || ''}\nCaption: ${String(p.caption || '').slice(0, 300)}`, true, 15000);
+    } catch {}
+    run('INSERT INTO featured (post_id, day, rank, reason, created_at) VALUES (?, ?, ?, ?, ?)', p.id, day, rank++, why?.nl ? JSON.stringify({ nl: String(why.nl).slice(0, 80), en: String(why.en || why.nl).slice(0, 80) }) : null, now());
+    notify(p.user_id, get("SELECT id FROM users WHERE username = 'kring'")?.id || null, 'featured', p.id);
+  }
+  // @kring reposts the top 3 (credit stays with the maker).
+  const k = get("SELECT id FROM users WHERE username = 'kring'");
+  if (k) for (const { p } of picks.slice(0, 3)) run('INSERT OR IGNORE INTO reposts (user_id, post_id, created_at) VALUES (?, ?, ?)', k.id, p.id, now());
+  if (picks.length) team.log('editor', `featured ${picks.length} posts`, day, picks.map((x) => '#' + x.p.id).join(' '));
+  // Monday: pick the challenge of the week from what is rising (hashtags used by several real people), else the next one from the list.
+  const dow = new Date().getUTCDay();
+  if (force || dow === 1 || !meta.get('week_challenge')) {
+    const rising = get(`SELECT h.tag, COUNT(DISTINCT p.user_id) n FROM hashtags h JOIN posts p ON p.id = h.post_id JOIN users u ON u.id = p.user_id
+      WHERE p.created_at > ? AND u.is_ai = 0 AND COALESCE(p.political, 0) = 0 AND h.tag NOT IN ('weetje','wistjedat','fyp','foryou','kring') GROUP BY h.tag HAVING n >= 3 ORDER BY n DESC LIMIT 1`, now() - 7 * DAY);
+    const tag = rising?.tag || CHALLENGES[Math.floor(now() / (7 * DAY)) % CHALLENGES.length].tag;
+    meta.set('week_challenge', JSON.stringify({ tag, since: now(), rising: !!rising }));
+    team.log('editor', 'new challenge of the week', '#' + tag, rising ? `${rising.n} people used it this week` : 'from the list');
+  }
+  return { day, featured: picks.length };
+}
+app.get('/api/featured', auth, (req, res) => {
+  let rows = all('SELECT f.reason, p.* FROM featured f JOIN posts p ON p.id = f.post_id WHERE f.day = ? ORDER BY f.rank', meta.get('featured_day') || '');
+  rows = rows.filter((p) => canSee(req.user, p) && !isLocked(req.user, p) && !blockedEither(req.user.id, p.user_id));
+  let wc = null; try { wc = JSON.parse(meta.get('week_challenge') || 'null'); } catch {}
+  res.json({ posts: rows.map((p) => { let r = null; try { r = JSON.parse(p.reason || 'null'); } catch {} return { ...postOut(req.user, p), featuredReason: r ? r[req.user.lang === 'nl' ? 'nl' : 'en'] : null }; }), challenge: wc });
+});
+admin.post('/editor/run', ownerOnly, async (req, res) => res.json({ ok: true, ...(await editorPick(true)) }));
 // ---------- daily challenge (same list as the app) ----------
 const CHALLENGES = [{ tag: 'uitzicht' }, { tag: 'mijnhuisdier' }, { tag: 'eten' }, { tag: 'outfit' }, { tag: 'zonsondergang' }, { tag: 'mijnstad' }, { tag: 'throwback' },
   { tag: 'skills' }, { tag: 'mijnkamer' }, { tag: 'sport' }, { tag: 'muziek' }, { tag: 'natuur' }, { tag: 'vrienden' }, { tag: 'slowmo' }];
@@ -3200,6 +3255,8 @@ async function maintenance() {
   await judgeChain;
   const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Europe/Amsterdam' }).format(new Date()));
   if (hour >= 8) await team.dailyReport().catch(() => {});
+  // 8:00: the AI Editor picks today's featured posts.
+  if (hour >= 8) await editorPick().catch((e) => team.log('editor', 'editor failed', '', String(e).slice(0, 120)));
   // 18:00: once a week, invite people who haven't posted for a week to join today's challenge.
   if (hour === 18 && now() - Number(meta.get('challenge_sent') || 0) > 20 * 3600e3) {
     meta.set('challenge_sent', now());
@@ -3207,7 +3264,7 @@ async function maintenance() {
     const quiet = all(`SELECT u.id FROM users u WHERE u.is_ai = 0 AND u.last_seen > ? AND (u.banned_until IS NULL OR u.banned_until < ?)
       AND NOT EXISTS (SELECT 1 FROM posts p WHERE p.user_id = u.id AND p.created_at > ?)
       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.user_id = u.id AND n.type = 'challenge' AND n.created_at > ?) LIMIT 3000`, now() - 30 * DAY, now(), now() - 7 * DAY, now() - 6.5 * DAY);
-    const c = CHALLENGES[Math.floor(now() / DAY) % CHALLENGES.length];
+    let c = CHALLENGES[Math.floor(now() / DAY) % CHALLENGES.length]; try { const w = JSON.parse(meta.get('week_challenge') || 'null'); if (w?.tag) c = { tag: w.tag }; } catch {}
     for (const u of quiet) notify(u.id, k?.id || null, 'challenge', null, c.tag);
   }
   // 19:00: warn about streaks (3+ days) that end tonight.

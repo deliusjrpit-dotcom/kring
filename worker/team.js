@@ -18,7 +18,7 @@ const LLM_URL = () => ENV.LLM_URL || '';            // your own Ollama server (o
 const LLM_MODEL = () => ENV.LLM_MODEL || 'mistral';
 const AGENTS = {
   guardian: 'AI Guardian', judge: 'AI Judge', shield: 'AI Shield',
-  verify: 'AI Verify', helper: 'AI Helper', analyst: 'AI Analyst', bothunter: 'AI Bot Hunter', curator: 'AI Curator',
+  verify: 'AI Verify', helper: 'AI Helper', analyst: 'AI Analyst', bothunter: 'AI Bot Hunter', curator: 'AI Curator', editor: 'AI Editor',
 };
 
 async function llm(system, user, json = true, timeoutMs = 60000) {
