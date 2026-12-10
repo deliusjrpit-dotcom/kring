@@ -824,8 +824,10 @@ a.htag { color: var(--brand); font-weight: 600; text-decoration: none; }
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 /* ---------- smoother, more polished feel ---------- */
-#app main, .page{animation:pagein .22s ease both}
-@keyframes pagein{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+/* opacity only: a transform here would trap position:fixed children (spins, viewers) inside the page */
+.main{animation:pagein .2s ease}
+.reels-mode .main{animation:none}
+@keyframes pagein{from{opacity:0}to{opacity:1}}
 .post .media img,.grid3 img,.cell img{animation:imgin .35s ease both}
 @keyframes imgin{from{opacity:0}to{opacity:1}}
 .post .media,.cell{background:linear-gradient(100deg,var(--bg2) 30%,var(--line) 50%,var(--bg2) 70%);background-size:300% 100%;animation:shimmer 1.4s linear infinite}
