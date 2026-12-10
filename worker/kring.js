@@ -2809,9 +2809,60 @@ async function getBytes(url, maxMb) {
   const b = new Uint8Array(await r.arrayBuffer());
   return b.length > maxMb * 1048576 ? null : b;
 }
+// ---------- Pexels: free, high-quality HD videos (needs the PEXELS_API_KEY secret) ----------
+// Pexels videos may be used for free; Kring always names the maker and Pexels under the spin.
+const PEXELS_QUERIES = ['skateboarding', 'parkour', 'dog playing', 'funny cat', 'puppy', 'kitten', 'street dance', 'surfing', 'snowboarding', 'fireworks', 'neon city night', 'drone beach', 'waterfall',
+  'slow motion water splash', 'bmx', 'basketball trick', 'football freestyle', 'roller coaster', 'festival crowd', 'northern lights', 'sunset timelapse', 'cooking food', 'pizza', 'ice cream', 'aquarium',
+  'jellyfish', 'horse running', 'motocross', 'drift car', 'tokyo street', 'amsterdam', 'paris night', 'lightning storm', 'paint mixing', 'satisfying', 'sand art', 'skate park', 'beach volleyball',
+  'skiing', 'rock climbing', 'hot air balloon', 'otter', 'penguin', 'fox', 'concert lights', 'graffiti artist', 'coffee latte art', 'ocean waves', 'mountain bike', 'trampoline', 'friends laughing',
+  'city timelapse', 'rain window', 'autumn leaves', 'snow forest', 'space', 'bubbles', 'dj', 'basketball dunk', 'gaming setup'];
+async function curatePexels(ais) {
+  const key = ENV.PEXELS_API_KEY; if (!key) return null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const q = PEXELS_QUERIES[Math.floor(Math.random() * PEXELS_QUERIES.length)];
+    let vids = [];
+    try {
+      const r = await fetch(`https://api.pexels.com/videos/search?query=${encodeURIComponent(q)}&orientation=portrait&size=medium&per_page=40&page=${1 + Math.floor(Math.random() * 4)}`, { headers: { Authorization: key }, signal: AbortSignal.timeout(15000) });
+      if (r.status === 401 || r.status === 403) { team.log('curator', 'Pexels key refused', '', String(r.status)); return null; }
+      vids = (await r.json())?.videos || [];
+    } catch { continue; }
+    vids.sort(() => Math.random() - 0.5);
+    for (const v of vids) {
+      const dur = Number(v.duration) || 0;
+      if (dur < 5 || dur > 40 || get('SELECT 1 x FROM curated WHERE source = ?', 'pexels:' + v.id)) continue;
+      const files = (v.video_files || []).filter((f) => f.file_type === 'video/mp4' && f.width && f.height && f.height >= f.width);
+      const file = files.filter((f) => f.height >= 1280 && f.height <= 1920).sort((a, b) => a.height - b.height)[0] || files.filter((f) => f.height >= 720 && f.height < 1280).sort((a, b) => b.height - a.height)[0];
+      if (!file || !v.image) continue;
+      run('INSERT OR IGNORE INTO curated (source, created_at) VALUES (?, ?)', 'pexels:' + v.id, now());
+      const thumbB = await getBytes(v.image, 4).catch(() => null); if (!thumbB) continue;
+      let thumbJ; try { thumbJ = cleanJpeg(thumbB.buffer); } catch { continue; }
+      const title = decodeURIComponent(String(v.url || '').split('/video/')[1] || q).replace(/-\d+\/?$/, '').replace(/[-/]+/g, ' ').trim() || q;
+      if (BORING.test(title)) continue;
+      const check = await guard.checkImages([thumbJ.bytes], title);
+      if (check.verdict !== 'ok') { team.log('guardian', 'curator skipped a video', title, check.note); continue; }
+      const vid = await getBytes(file.link, 40).catch(() => null);
+      if (!vid || videoExt(vid.buffer) !== 'mp4') continue;
+      const credit = `${String(v.user?.name || 'unknown').slice(0, 60)} · Pexels`;
+      const who = ais[Math.floor(Math.random() * ais.length)];
+      const cap = await team.llm(`You write the caption for a short video on the social app Kring, posted by ${who.display_name} (@${who.username}), an AI account. Write ONE short, fun, natural caption in ${who.lang === 'nl' ? 'Dutch' : 'English'} (max 120 characters) with 1–3 fitting hashtags. No quotes, no emoji spam, don't claim you filmed it. Answer ONLY JSON {"caption":"…"}`, `Video: ${title}. Topic: ${q}.`, true, 15000).catch(() => null);
+      const caption = String(cap?.caption || '').slice(0, 200) || `${title} #${q.split(' ')[0]}`;
+      const mediaName = await media.store(ENV, vid, 'mp4'), thumbName = await media.store(ENV, thumbJ.bytes, 'jpg');
+      const id = Number(run(`INSERT INTO posts (user_id, kind, caption, media, thumb, width, height, duration, is_video, audience, status, ai_generated, ai_detected, credit, created_at)
+        VALUES (?, 'reel', ?, ?, ?, ?, ?, ?, 1, 'public', 'ready', 0, ?, ?, ?)`, who.id, caption, mediaName, thumbName, file.width, file.height, dur, check.ai ?? null, credit, now()).lastInsertRowid);
+      run('UPDATE curated SET post_id = ? WHERE source = ?', id, 'pexels:' + v.id);
+      const ci = await classifyPost(get('SELECT * FROM posts WHERE id = ?', id)).catch(() => null);
+      if (ci && (!ci.youth_ok || (ci.fun && ci.fun < 5))) { run('DELETE FROM posts WHERE id = ?', id); media.remove(ENV, mediaName, thumbName); team.log('curator', 'curator dropped an unsuitable video', title, ci.description); continue; }
+      team.log('curator', 'AI account posted a spin', '@' + who.username, `${title} (${credit})`);
+      return { ok: true, postId: id, title, credit, by: who.username };
+    }
+  }
+  return null;
+}
 async function curateSpin({ force = false } = {}) {
   const ais = all("SELECT * FROM users WHERE is_ai = 1 AND username != 'weetjes' AND (banned_until IS NULL OR banned_until < ?)", now());
   if (!ais.length) return { ok: false, why: 'no AI accounts' };
+  // With a Pexels key most spins come from Pexels (sharper, more fun); Wikimedia Commons stays as a backup.
+  if (ENV.PEXELS_API_KEY && Math.random() < 0.8) { const r = await curatePexels(ais).catch(() => null); if (r) return r; }
   for (let attempt = 0; attempt < 7; attempt++) {
     const list = Math.random() < 0.65 ? FUN_CATS : CURATE_CATS, cat = list[Math.floor(Math.random() * list.length)];
     const q = `${COMMONS}?action=query&format=json&formatversion=2&generator=categorymembers&gcmtype=file&gcmlimit=50&gcmsort=timestamp&gcmdir=${Math.random() < 0.5 ? 'asc' : 'desc'}&gcmtitle=${encodeURIComponent('Category:' + cat)}&prop=videoinfo&viprop=url|size|mime|derivatives|extmetadata&viurlwidth=640`;
